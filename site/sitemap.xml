@@ -5,7 +5,7 @@
   </url>
   <url>
     <loc>https://epi13.github.io/mncs-atlas/journal/</loc>
-    <lastmod>2026-11-16</lastmod>
+    <lastmod>2026-11-30</lastmod>
   </url>
   <url>
     <loc>https://epi13.github.io/mncs-atlas/journal/2026-08-20-starting-the-development-journal.html</loc>
@@ -54,5 +54,9 @@
   <url>
     <loc>https://epi13.github.io/mncs-atlas/journal/2026-11-16-bounded-journal-maintenance-met-small-repository-changes.html</loc>
     <lastmod>2026-11-16</lastmod>
+  </url>
+  <url>
+    <loc>https://epi13.github.io/mncs-atlas/journal/2026-11-30-journal-checkpoint-closed-as-execution-maintenance-continued.html</loc>
+    <lastmod>2026-11-30</lastmod>
   </url>
 </urlset>
