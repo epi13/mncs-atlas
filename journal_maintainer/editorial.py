@@ -174,8 +174,9 @@ def cluster_topics(items: list[EvidenceItem], previous: PreviousPublication | No
         primary = grouped[:8]
         if len(primary) == 1 and primary[0].kind in {EvidenceKind.ISSUE, EvidenceKind.COMMIT} and primary[0].signal < 4:
             continue
+        display_heading = _topic_headline(theme_id, heading, primary)
         confidence = _cluster_confidence(primary)
-        summary = _cluster_summary(heading, primary)
+        summary = _cluster_summary(display_heading, primary)
         omitted = False
         omit_reason = None
         # Avoid restating the opening journal manifesto every week.
@@ -189,7 +190,7 @@ def cluster_topics(items: list[EvidenceItem], previous: PreviousPublication | No
         clusters.append(
             TopicCluster(
                 topic_id=theme_id,
-                title=heading,
+                title=display_heading,
                 theme=theme_id,
                 summary=summary,
                 items=primary,
@@ -330,6 +331,30 @@ def _cluster_confidence(items: list[EvidenceItem]) -> Confidence:
     return Confidence.UNKNOWN
 
 
+def _topic_headline(theme_id: str, fallback: str, items: list[EvidenceItem]) -> str:
+    """Name distinct compiler developments without inventing a new topic.
+
+    Family evidence is often commit-only and the broad Language/Compiler
+    bucket can dominate several consecutive weeks. These narrow, evidence-
+    bound rules distinguish recurring stage work while leaving other themes
+    on their established labels.
+    """
+    if theme_id != "language-and-compiler":
+        return fallback
+    text = " ".join(f"{item.title} {item.summary}" for item in items).lower()
+    if ("self-consumption" in text or "vm-hosted" in text) and "cell" in text:
+        return "VM-hosted compiler stages advanced under bounded cell profiles"
+    if "fixed point" in text and "parity" in text:
+        return "Compiler CLI parity advanced alongside a Stage-2 fixed point"
+    if "nested sequence" in text and (
+        "transitive nominal" in text or "declaring-module identity" in text
+    ):
+        return "Type resolution widened as compiler stages entered the canonical VM"
+    if "native mncs vm artifact emitter" in text and "value ssa" in text:
+        return "Native VM emission followed verified project SSA"
+    return fallback
+
+
 def _cluster_summary(heading: str, items: list[EvidenceItem]) -> str:
     merged = [item for item in items if item.kind in {EvidenceKind.MERGED_PR, EvidenceKind.RFC, EvidenceKind.ARCHITECTURE, EvidenceKind.DOCUMENTATION}]
     open_items = [item for item in items if item.unresolved]
@@ -424,17 +449,24 @@ def _title_and_lede(
             "The covered interval did not produce a development story strong enough to justify a journal entry.",
         )
     primary = clusters[0]
-    if len(clusters) == 1:
-        title = primary.title
-    else:
-        title = _compact_title(clusters)
+    title = primary.title if len(clusters) == 1 else _compact_title(clusters)
     span = f"{_pretty_date(covered.start_date)}–{_pretty_date(covered.end_date)}"
     if covered.start_date == covered.end_date:
         span = _pretty_date(covered.start_date)
-    lede = (
-        f"Since the previous Development Journal publication, MNCS work in {span} concentrated on "
-        f"{_lower_first(primary.title)}. This entry follows that trail without turning it into a changelog or a specification."
-    )
+    if primary.title != next(
+        (heading for theme_id, heading, _keys in THEME_RULES if theme_id == primary.theme),
+        primary.title,
+    ):
+        lede = (
+            f"The {span} source record centers on {primary.title.lower()}. "
+            "The cited changes are bounded to their repositories and checks; they do not establish "
+            "complete application coverage or compiler acceptance."
+        )
+    else:
+        lede = (
+            f"Since the previous Development Journal publication, MNCS work in {span} concentrated on "
+            f"{_lower_first(primary.title)}. This entry follows that trail without turning it into a changelog or a specification."
+        )
     if previous and not previous.machine_maintained:
         lede = (
             "The opening journal entry marked why this record exists. This first machine-maintained "

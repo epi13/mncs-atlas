@@ -200,6 +200,64 @@ class EditorialTests(unittest.TestCase):
         self.assertIn("VM-hosted compiler proves units", selected[0].summary)
         self.assertIn("VM-hosted compiler lowers flow units", selected[0].summary)
 
+    def test_compiler_story_headlines_follow_the_cited_stage_evidence(self) -> None:
+        cases = [
+            (
+                [
+                    ("prove-unit", "Complete VM-hosted decl::prove_unit and flow::lower_unit self-consumption under bounded 30M-cell compiler profile", 4.5),
+                    ("lower-ssa", "Complete VM-hosted ssa::lower_flow_unit_value_ssa self-consumption", 4.0),
+                ],
+                "VM-hosted compiler stages advanced under bounded cell profiles",
+            ),
+            (
+                [
+                    ("cli-parity", "Phase 3 CLI production parity: resolve compiler gaps and verify app::dispatch parity", 4.5),
+                    ("stage-two", "Verify byte-identical fixed point with production parity", 4.5),
+                ],
+                "Compiler CLI parity advanced alongside a Stage-2 fixed point",
+            ),
+            (
+                [
+                    ("nested-sequence", "Resolve generic nested sequence Call return types", 4.5),
+                    ("transitive-nominals", "Resolve transitive nominal types preserving declaring-module identity", 4.0),
+                ],
+                "Type resolution widened as compiler stages entered the canonical VM",
+            ),
+            (
+                [
+                    ("verified-emitter", "Add bounded native MNCS VM artifact emitter from verified Value SSA", 4.5),
+                    ("project-ssa", "Connect native Project SSA closure selection to MNCS VM emitter", 4.0),
+                ],
+                "Native VM emission followed verified project SSA",
+            ),
+        ]
+        for pairs, expected_title in cases:
+            with self.subTest(expected_title=expected_title):
+                items = [
+                    _item_from_dict(
+                        evidence_item(
+                            item_id=item_id,
+                            title=title,
+                            summary=title,
+                            kind="commit",
+                            repository="epi13/mncs-compiler",
+                            signal=signal,
+                        ),
+                        SourceClass.OWNING_REPOSITORY,
+                    )
+                    for item_id, title, signal in pairs
+                ]
+                _clusters, draft = synthesize(
+                    items=items,
+                    sources=[],
+                    covered=_interval(),
+                    previous=None,
+                    existing_entries=[],
+                    published=_interval().end_date,
+                )
+                self.assertEqual(draft.title, expected_title)
+                self.assertIn("source record centers", draft.lede)
+
     def test_single_medium_signal_commit_remains_a_no_op(self) -> None:
         item = _item_from_dict(
             evidence_item(
