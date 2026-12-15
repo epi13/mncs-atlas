@@ -282,7 +282,7 @@ Production readiness is a deployment/configuration state, not something unit tes
 - Prefer MNCS Control MCP for bounded workspace operations and local Atlas validation.
 - Automatically produce a PR but do not require automatic merge yet.
 
-**Current status:** `.github/workflows/journal-maintainer.yml` invokes the CLI weekly in PR-only mode. Dispatch defaults to dry-run. A separate finalizer re-evaluates exact PR heads after successful Atlas CI and family verification. Writer/finalizer and read-only family evidence use separate GitHub Apps; missing credentials or required-check policy fails closed.
+**Current status:** `.github/workflows/journal-maintainer.yml` invokes the CLI weekly in PR-only mode. Dispatch defaults to dry-run. A separate finalizer re-evaluates exact PR heads after each Atlas CI and family workflow completion, including failures. When App credentials are available, it records failed or pending required checks as ineligible; a later completion or explicit dispatch re-evaluates the exact head. Writer/finalizer and read-only family evidence use separate GitHub Apps; missing credentials or required-check policy fails closed.
 
 ### Phase 3 — Guarded auto-merge
 
