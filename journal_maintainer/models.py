@@ -187,8 +187,8 @@ class PreviousPublication:
     def publication_id(self) -> str:
         return f"{self.number:03d}:{self.slug}"
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
+    def to_dict(self, *, include_path: bool = True) -> dict[str, Any]:
+        result = {
             "number": self.number,
             "slug": self.slug,
             "filename": self.filename,
@@ -197,9 +197,11 @@ class PreviousPublication:
             "covered": None if self.covered is None else self.covered.to_dict(),
             "machine_maintained": self.machine_maintained,
             "canonical_url": self.canonical_url,
-            "path": self.path,
             "publication_id": self.publication_id,
         }
+        if include_path:
+            result["path"] = self.path
+        return result
 
 
 @dataclass
@@ -310,7 +312,8 @@ class EvidenceBundle:
         return {
             "bundle_id": self.bundle_id,
             "interval": self.interval.to_dict(),
-            "previous_publication": self.previous_publication.to_dict() if self.previous_publication else None,
+            "previous_publication": self.previous_publication.to_dict(include_path=False)
+            if self.previous_publication else None,
             "sources": [source.to_dict() for source in self.sources],
             "items": [item.to_dict() for item in self.items],
             "unavailable_sources": list(self.unavailable_sources),

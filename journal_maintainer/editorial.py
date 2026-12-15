@@ -618,10 +618,16 @@ def build_evidence_bundle(
     *, interval: CoveredInterval, previous: PreviousPublication | None,
     sources: list[EvidenceSourceResult], items: list[EvidenceItem],
 ) -> EvidenceBundle:
-    """Create the stable, hashable editor input used by model/Control sessions."""
+    """Create the stable, hashable editor input used by model/Control sessions.
+
+    The checkout path on a PreviousPublication is local navigation metadata,
+    not evidence identity. Excluding it keeps the same handoff verifiable when
+    a bundle is replayed from another linked worktree.
+    """
+    previous_payload = previous.to_dict(include_path=False) if previous else None
     payload = {
         "interval": interval.to_dict(),
-        "previous": previous.to_dict() if previous else None,
+        "previous": previous_payload,
         "sources": [source.to_dict() for source in sources],
         "items": [item.to_dict() for item in items],
     }

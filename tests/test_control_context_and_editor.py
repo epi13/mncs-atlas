@@ -402,9 +402,16 @@ class HeuristicTriageTests(unittest.TestCase):
         """
 
         from journal_maintainer.editorial import build_evidence_bundle
+        from journal_maintainer.journal_html import load_journal_entries, previous_successful_publication
 
         with TemporaryDirectory() as tmp:
-            root = make_atlas_tree(Path(tmp))
+            root_a = make_atlas_tree(Path(tmp) / "checkout-a")
+            root_b = make_atlas_tree(Path(tmp) / "checkout-b")
+            previous_a = previous_successful_publication(load_journal_entries(root_a / "site" / "journal"))
+            previous_b = previous_successful_publication(load_journal_entries(root_b / "site" / "journal"))
+            self.assertIsNotNone(previous_a)
+            self.assertIsNotNone(previous_b)
+            self.assertNotEqual(previous_a.path, previous_b.path)
             recorded = Path(tmp) / "recorded.json"
             sources = [
                 {
@@ -424,23 +431,14 @@ class HeuristicTriageTests(unittest.TestCase):
                     ],
                 }
             ]
-            first = write_evidence(root / "one.json", sources)
+            first = write_evidence(Path(tmp) / "one.json", sources)
             s1, i1, _ = _from_fixture(first, INTERVAL)
-            b1 = build_evidence_bundle(interval=INTERVAL, previous=None, sources=s1, items=i1)
-            recorded.write_text(
-                json.dumps(
-                    {
-                        "interval": INTERVAL.to_dict(),
-                        "previous": None,
-                        "sources": [source.to_dict() for source in s1],
-                        "items": [item.to_dict() for item in i1],
-                    }
-                ),
-                encoding="utf-8",
-            )
+            b1 = build_evidence_bundle(interval=INTERVAL, previous=previous_a, sources=s1, items=i1)
+            recorded.write_text(json.dumps(b1.to_dict()), encoding="utf-8")
             s2, i2, _ = _from_fixture(recorded, INTERVAL)
-            b2 = build_evidence_bundle(interval=INTERVAL, previous=None, sources=s2, items=i2)
+            b2 = build_evidence_bundle(interval=INTERVAL, previous=previous_b, sources=s2, items=i2)
             self.assertEqual(b1.bundle_id, b2.bundle_id)
+            self.assertEqual(b1.to_dict()["previous_publication"], b2.to_dict()["previous_publication"])
             self.assertEqual([item.item_id for item in i1], [item.item_id for item in i2])
             self.assertEqual(s2[0].to_dict(), s1[0].to_dict())
 
