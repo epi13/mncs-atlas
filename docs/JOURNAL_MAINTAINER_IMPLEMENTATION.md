@@ -111,6 +111,8 @@ stable `eb-…` identity derived from the interval, prior publication, source
 statuses, and evidence records. The bundle records:
 
 - exact source identities and repository ownership;
+- previous-publication identity without its linked-worktree filesystem path,
+  so replay from another checkout produces the same bundle identity;
 - item IDs, URLs/locators, timestamps, file/document excerpts when a high-signal
   PR changes architecture/RFC/specification/documentation text;
 - temporal coverage and delayed-run interval;
