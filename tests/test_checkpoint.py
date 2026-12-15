@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -36,9 +36,48 @@ class CheckpointTests(unittest.TestCase):
             root = make_atlas_tree(Path(tmp))
             now = datetime(2026, 9, 10, tzinfo=timezone.utc)
             checkpoint = determine_checkpoint(root / "site" / "journal", now=now)
-            self.assertTrue(checkpoint.covered.delayed)
+            self.assertEqual(checkpoint.covered.start_date.isoformat(), "2026-08-21")
+            self.assertEqual(checkpoint.covered.end_date.isoformat(), "2026-08-27")
             self.assertEqual(checkpoint.outcome_hint, RunOutcome.DELAYED)
-            self.assertEqual(checkpoint.covered.days, 21)
+            self.assertEqual(checkpoint.covered.days, 7)
+
+    def test_multiple_missed_periods_recover_without_overlap_or_gaps(self) -> None:
+        with TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "journal"
+            journal.mkdir()
+
+            def publish(number: int, start: str, end: str) -> None:
+                html = f'''<!doctype html>
+<html><head>
+  <meta name="mncs:journal-number" content="{number:03d}">
+  <meta name="mncs:covered-start" content="{start}">
+  <meta name="mncs:covered-end" content="{end}">
+  <meta name="mncs:maintainer" content="atlas-journal-maintainer">
+</head><body><h1>Journal · {number:03d}: period {start} to {end}</h1></body></html>
+'''
+                (journal / f"{end}-period-{number:03d}.html").write_text(html, encoding="utf-8")
+
+            publish(12, "2026-11-10", "2026-11-16")
+            windows = [
+                ("2026-11-17", "2026-11-23"),
+                ("2026-11-24", "2026-11-30"),
+                ("2026-12-01", "2026-12-07"),
+                ("2026-12-08", "2026-12-14"),
+            ]
+            now = datetime(2026, 12, 14, 23, 59, 59, tzinfo=timezone.utc)
+            for offset, (start, end) in enumerate(windows, start=1):
+                checkpoint = determine_checkpoint(journal, now=now)
+                self.assertEqual(checkpoint.covered.start_date.isoformat(), start)
+                self.assertEqual(checkpoint.covered.end_date.isoformat(), end)
+                self.assertEqual(checkpoint.previous.number, 11 + offset)
+                if offset > 1:
+                    previous_end = datetime.fromisoformat(windows[offset - 2][1]).date()
+                    self.assertEqual(datetime.fromisoformat(start).date(), previous_end + timedelta(days=1))
+                publish(12 + offset, start, end)
+
+            completed = determine_checkpoint(journal, now=now)
+            self.assertIsNone(completed.covered)
+            self.assertEqual(completed.outcome_hint, RunOutcome.ALREADY_PUBLISHED)
 
     def test_duplicate_covered_period_is_already_published(self) -> None:
         with TemporaryDirectory() as tmp:

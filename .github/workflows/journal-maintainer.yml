@@ -55,12 +55,15 @@ jobs:
           MNCS_JOURNAL_APP_ID: ${{ secrets.MNCS_JOURNAL_APP_ID }}
           MNCS_JOURNAL_APP_PRIVATE_KEY: ${{ secrets.MNCS_JOURNAL_APP_PRIVATE_KEY }}
         if: env.MNCS_JOURNAL_APP_ID != '' && env.MNCS_JOURNAL_APP_PRIVATE_KEY != ''
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.0.0
         with:
           app-id: ${{ env.MNCS_JOURNAL_APP_ID }}
           private-key: ${{ env.MNCS_JOURNAL_APP_PRIVATE_KEY }}
           owner: epi13
           repositories: mncs-atlas
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
       - name: Checkout
         uses: actions/checkout@v4
         with:
@@ -104,6 +107,7 @@ jobs:
       - name: Run Journal Maintainer
         env:
           MNCS_JOURNAL_APP_TOKEN: ${{ steps.app-token.outputs.token || secrets.MNCS_JOURNAL_APP_TOKEN }}
+          MNCS_JOURNAL_APP_SLUG: ${{ steps.app-token.outputs.app-slug || vars.MNCS_JOURNAL_APP_SLUG }}
           MNCS_COMMONS_URL: ${{ secrets.MNCS_COMMONS_URL }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "schedule" ] || [ "${{ inputs.dry_run }}" = "false" ]; then

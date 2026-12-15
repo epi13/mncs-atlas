@@ -1,19 +1,18 @@
 name: Atlas Journal Maintainer Finalizer
 
 on:
-  pull_request_target:
-    types: [opened, reopened, synchronize]
   workflow_run:
-    workflows: ["Atlas CI"]
+    workflows: ["Atlas CI", "mncs-family"]
     types: [completed]
   workflow_dispatch:
 
 permissions:
   contents: read
-  # write: the finalizer records its gate result into the PR body and, only
-  # when every independent condition holds for the exact head SHA, requests
-  # GitHub auto-merge. It never merges directly.
   pull-requests: write
+
+concurrency:
+  group: atlas-journal-finalizer
+  cancel-in-progress: false
 
 jobs:
   finalize:
@@ -21,20 +20,22 @@ jobs:
     steps:
       - name: Mint narrowly scoped GitHub App installation token
         id: app-token
-        # The secrets context is NOT valid inside step-level if: expressions;
-        # using it there makes GitHub reject the whole workflow file at parse
-        # time (silent startup failure on every push). Map secrets to env
-        # first; the env context is valid in if:.
         env:
           MNCS_JOURNAL_APP_ID: ${{ secrets.MNCS_JOURNAL_APP_ID }}
           MNCS_JOURNAL_APP_PRIVATE_KEY: ${{ secrets.MNCS_JOURNAL_APP_PRIVATE_KEY }}
         if: env.MNCS_JOURNAL_APP_ID != '' && env.MNCS_JOURNAL_APP_PRIVATE_KEY != ''
-        uses: actions/create-github-app-token@v1
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.0.0
         with:
           app-id: ${{ env.MNCS_JOURNAL_APP_ID }}
           private-key: ${{ env.MNCS_JOURNAL_APP_PRIVATE_KEY }}
           owner: epi13
           repositories: mncs-atlas
+          permission-administration: read
+          permission-checks: read
+          permission-contents: read
+          permission-pull-requests: write
+          permission-statuses: read
+
       - name: Checkout trusted Atlas base
         uses: actions/checkout@v4
         with:
@@ -47,16 +48,57 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Re-evaluate open maintainer PRs after CI
+      - name: Re-evaluate only the exact PR heads checked by CI
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.MNCS_JOURNAL_APP_TOKEN }}
           MNCS_JOURNAL_APP_TOKEN: ${{ steps.app-token.outputs.token || secrets.MNCS_JOURNAL_APP_TOKEN }}
+          MNCS_JOURNAL_APP_SLUG: ${{ steps.app-token.outputs.app-slug || vars.MNCS_JOURNAL_APP_SLUG }}
         run: |
-          test -n "$MNCS_JOURNAL_APP_TOKEN" || { echo "MNCS_JOURNAL_APP_TOKEN is absent; finalizer fails closed"; exit 0; }
-          gh pr list --repo "$GITHUB_REPOSITORY" --state open --json number,headRefName --limit 50 |
-            python -c 'import json,sys; [print(item["number"]) for item in json.load(sys.stdin) if str(item.get("headRefName", "")).startswith("journal/maintainer/")]' |
-            while read -r number; do
-              test -n "$number" || continue
-              gh api --paginate "/repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.head.sha' | head -n 1 | xargs -r git fetch origin
-              python -m journal_maintainer finalize --pr-number "$number" --json || true
-            done
+          set -euo pipefail
+          test -n "$MNCS_JOURNAL_APP_TOKEN" || { echo "MNCS_JOURNAL_APP_TOKEN is absent; finalizer cannot verify App provenance"; exit 1; }
+
+          expected_sha=""
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ]; then
+            expected_sha=$(python - <<'PY'
+          import json, os
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as stream:
+              event = json.load(stream)
+          workflow_run = event.get("workflow_run", {})
+          print(workflow_run.get("head_sha") or "")
+          PY
+            )
+            test -n "$expected_sha" || { echo "workflow_run did not identify an exact head SHA"; exit 1; }
+          fi
+
+          mapfile -t numbers < <(
+            EXPECTED_SHA="$expected_sha" gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+              --json number,headRefName,headRefOid --limit 1000 |
+              EXPECTED_SHA="$expected_sha" python -c 'import json,os,sys; expected=os.environ.get("EXPECTED_SHA", ""); rows=json.load(sys.stdin); [print(row["number"]) for row in rows if str(row.get("headRefName", "")).startswith("journal/maintainer/") and (not expected or row.get("headRefOid") == expected)]'
+          )
+
+          if [ "${#numbers[@]}" -eq 0 ]; then
+            echo "No open Journal Maintainer PR matches this trigger; no promotion decision was made."
+            exit 0
+          fi
+
+          failed=0
+          for number in "${numbers[@]}"; do
+            git fetch --no-tags origin "refs/pull/$number/head"
+            fetched_sha=$(git rev-parse FETCH_HEAD)
+            if [ -n "$expected_sha" ] && [ "$fetched_sha" != "$expected_sha" ]; then
+              echo "PR #$number changed after CI completed; its current head will be evaluated by a later run."
+              continue
+            fi
+            exact_sha=${expected_sha:-$fetched_sha}
+            set +e
+            python -m journal_maintainer finalize --pr-number "$number" --expected-head-sha "$exact_sha" --json
+            status=$?
+            set -e
+            if [ "$status" -eq 3 ]; then
+              echo "PR #$number was evaluated and remains ineligible for automatic promotion."
+            elif [ "$status" -ne 0 ]; then
+              echo "Finalizer failed operationally for PR #$number (exit $status)."
+              failed=1
+            fi
+          done
+          exit "$failed"

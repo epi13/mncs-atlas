@@ -53,6 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("validate", help="Run Atlas site and journal checks")
     finalize = sub.add_parser("finalize", help="Re-evaluate one PR after independent CI completes")
     finalize.add_argument("--pr-number", type=int, required=True)
+    finalize.add_argument("--expected-head-sha", help="Exact head SHA from the completed CI workflow event")
     finalize.add_argument("--json", action="store_true")
     return parser
 
@@ -126,27 +127,83 @@ def main(argv: list[str] | None = None) -> int:
         base = pull.get("base") if isinstance(pull.get("base"), dict) else {}
         base_sha = str(base.get("sha") or "")
         head_sha = str(head.get("sha") or "")
+        if args.expected_head_sha and args.expected_head_sha != head_sha:
+            print(json.dumps({
+                "eligible": False,
+                "head_sha": head_sha,
+                "expected_head_sha": args.expected_head_sha,
+                "reasons": ["workflow event head SHA does not match the current PR head"],
+            }, indent=2))
+            return 3
         try:
             path_check = check_changed_paths(root, base=base_sha, head=head_sha)
         except Exception as error:
             result = {"eligible": False, "reasons": [f"complete PR diff unavailable: {error}"]}
             print(json.dumps(result, indent=2))
             return 2
-        eligibility = evaluate_github_promotion(client, config, pull, path_check=path_check, validation_ok=True, ambiguity=False)
+        eligibility = evaluate_github_promotion(
+            client,
+            config,
+            pull,
+            path_check=path_check,
+            validation_ok=True,
+            ambiguity=False,
+            expected_head_sha=args.expected_head_sha,
+        )
         detail = eligibility.to_dict()
         detail["head_sha"] = head_sha
+        should_enable_auto_merge = eligibility.eligible
         if eligibility.eligible:
-            enabled, message = client.enable_auto_merge(str(pull.get("node_id") or ""))
-            detail["enabled"] = enabled
-            detail["message"] = message
+            latest = client.pull_status(config.owner, config.atlas_repo, args.pr_number)
+            latest_head = latest.get("head") if isinstance(latest.get("head"), dict) else {}
+            latest_base = latest.get("base") if isinstance(latest.get("base"), dict) else {}
+            if str(latest_head.get("sha") or "") != head_sha or (base_sha and str(latest_base.get("sha") or "") != base_sha):
+                detail["eligible"] = False
+                detail["reasons"] = [*detail.get("reasons", []), "PR head or base changed before auto-merge was requested"]
+                detail["enabled"] = False
+                should_enable_auto_merge = False
         else:
             detail["enabled"] = False
         body = str(pull.get("body") or "")
         marker = "### Independent Journal Finalizer"
-        body = body.split(marker, 1)[0].rstrip() + f"\n\n{marker}\n\n- Head SHA: `{head_sha}`\n- Complete base→head diff: `{path_check.allowed}`\n- Automatic promotion eligible: `{eligibility.eligible}`\n- Reasons: {('; '.join(eligibility.reasons) or 'none')}\n"
-        client.update_pull_request(config.owner, config.atlas_repo, args.pr_number, title=str(pull.get("title") or "journal"), body=body)
+        body = body.split(marker, 1)[0].rstrip() + f"\n\n{marker}\n\n- Head SHA: `{head_sha}`\n- Complete base→head diff: `{path_check.allowed}`\n- Automatic promotion eligible: `{detail['eligible']}`\n- Reasons: {('; '.join(detail.get('reasons', [])) or 'none')}\n"
+        updated = client.update_pull_request(
+            config.owner,
+            config.atlas_repo,
+            args.pr_number,
+            title=str(pull.get("title") or "journal"),
+            body=body,
+        )
+        if not isinstance(updated, dict) or updated.get("number") != args.pr_number:
+            print(json.dumps({
+                **detail,
+                "operational_error": "GitHub did not confirm the finalizer decision update",
+            }, indent=2))
+            return 2
+        operational_error = False
+        if should_enable_auto_merge:
+            enabled, message = client.enable_auto_merge(str(pull.get("node_id") or ""))
+            detail["enabled"] = enabled
+            detail["message"] = message
+            operational_error = not enabled
+            if operational_error:
+                body = body.rstrip() + f"\n- Auto-merge request result: failed ({message})\n"
+                try:
+                    retry_update = client.update_pull_request(
+                        config.owner,
+                        config.atlas_repo,
+                        args.pr_number,
+                        title=str(pull.get("title") or "journal"),
+                        body=body,
+                    )
+                except Exception:
+                    retry_update = None
+                if not isinstance(retry_update, dict) or retry_update.get("number") != args.pr_number:
+                    detail["decision_record_update"] = "auto-merge failure could not be recorded on the PR"
         print(json.dumps(detail, indent=2))
-        return 0 if eligibility.eligible else 3
+        if operational_error:
+            return 2
+        return 0 if detail.get("eligible") is True else 3
 
     now = None
     if args.now:
