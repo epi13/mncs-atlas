@@ -67,25 +67,38 @@ token for local compatibility. Only App tokens satisfy guarded-promotion
 provenance; operator credentials are recorded as
 `github_token_source: gh-cli|env|explicit` and never masquerade as the App.
 
-The App must be configured with only the repository permissions needed for
-publication and independent promotion. The writer token is scoped to
-`epi13/mncs-atlas` and requests Contents: write, Issues: write, and Pull
-requests: write. The separate evidence token is scoped to repository identities
-derived from the Atlas project catalog, central manifest snapshot, and curated
-orientation map; it requests Contents: read, Issues: read, and Pull requests:
-read. The finalizer requests Administration: read, Checks: read, Contents:
-read, Pull requests: write, and Commit statuses: read. The App installation
-must grant those permissions; promotion remains ineligible when branch-
-protection policy cannot be read. The family scope deduplicates canonical
-GitHub identities and keeps empty or unavailable repositories in each run
-receipt. Exhausted pagination and malformed page responses mark evidence
-incomplete rather than silently truncating it. Prefer repository secrets
-`MNCS_JOURNAL_APP_ID` and `MNCS_JOURNAL_APP_PRIVATE_KEY`; the workflow mints
-short-lived tokens and records the App slug from the token action. If a
-pre-minted `MNCS_JOURNAL_APP_TOKEN` is used, set the non-secret repository
-variable `MNCS_JOURNAL_APP_SLUG` as well and rotate the token before expiry. No
-credential is stored in the repository. `GITHUB_TOKEN` is only a checkout
-fallback; unattended publication requires both scoped App tokens.
+Use separate GitHub Apps for publication and family evidence. Install the
+writer/finalizer App only on `epi13/mncs-atlas`; its writer token requests
+Contents: write, Issues: write, and Pull requests: write. Its finalizer token
+requests Administration: read, Checks: read, Contents: read, Pull requests:
+write, and Commit statuses: read. Install the evidence App with read-only
+permissions on the exact Atlas-registered family repositories; its token
+requests Contents: read, Issues: read, and Pull requests: read. The workflow
+derives the token's repository subset from the Atlas project catalog, central
+manifest snapshot, and curated orientation map. This keeps Atlas publication
+credentials out of the wider family and prevents the evidence credential from
+writing to any repository.
+
+The Atlas branch must have readable protection requiring the independent
+`site-integrity`, `wasm-reproducibility`, and `mncs / family-verify` checks.
+The finalizer evaluates only those exact required contexts on the exact head
+SHA, using the latest attempt for each context. Optional checks that are
+skipped do not block promotion; a missing, pending, failed, or unreadable
+required context does. A workflow-run trigger is acted on only when the
+upstream workflow succeeded for a pull-request event. The independent
+`workflow_dispatch` path can re-evaluate open journal PRs after a transient
+finalizer failure.
+
+Prefer repository secrets `MNCS_JOURNAL_APP_ID` and
+`MNCS_JOURNAL_APP_PRIVATE_KEY` for the writer/finalizer App and
+`MNCS_JOURNAL_READ_APP_ID` and `MNCS_JOURNAL_READ_APP_PRIVATE_KEY` for the
+read-only evidence App. The workflow mints short-lived tokens and records the
+writer App slug from the token action. A pre-minted writer token remains
+supported as `MNCS_JOURNAL_APP_TOKEN`; set the non-secret repository variable
+`MNCS_JOURNAL_APP_SLUG` with it and rotate the token before expiry. No
+credential is stored in the repository. The default `GITHUB_TOKEN` is
+read-only and only supports checkout or local collection; unattended
+publication requires the scoped App tokens.
 
 ## EvidenceBundle/editor protocol
 
@@ -170,11 +183,10 @@ again and verifies:
 - `mergeable_state == CLEAN` (UNKNOWN is ineligible);
 - no `CHANGES_REQUESTED` review and no explicit human-hold label;
 - current repository auto-merge policy;
-- every check run/status for that exact head completed successfully;
 - each protected required context is present by exact check-run name or legacy
-  status context for that same SHA. Empty legacy status rows do not negate
-  completed Checks API runs, but an absent or unreadable required-check policy
-  remains ineligible.
+  status context for that same SHA and its latest attempt succeeded. A skipped
+  optional check does not block an otherwise successful required set; an
+  absent or unreadable required-check policy remains ineligible.
 
 A changed head invalidates the prior decision. The finalizer updates the PR's
 machine-readable provenance with the actual gate result before it can request
@@ -202,8 +214,9 @@ journal package tests.
 
 ## Explicit deferred configuration
 
-Deployment requires the GitHub App ID and private key, writer, reader, and
-finalizer installation permissions, required Atlas checks, and Allow
-auto-merge. A public experiment export is needed if live experiment evidence
-is desired. Until those states are independently visible, production mode is
-`pr-only` or editor-preview and all promotion decisions remain fail-closed.
+Deployment requires the Atlas-only writer/finalizer App, the separate
+read-only family evidence App, readable branch protection with the required
+Atlas checks, and Allow auto-merge. A public experiment export is needed if
+live experiment evidence is desired. Until those states are independently
+visible, production mode is `pr-only` or editor-preview and all promotion
+decisions remain fail-closed.

@@ -16,6 +16,10 @@ concurrency:
 
 jobs:
   finalize:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Mint narrowly scoped GitHub App installation token
@@ -70,11 +74,21 @@ jobs:
             test -n "$expected_sha" || { echo "workflow_run did not identify an exact head SHA"; exit 1; }
           fi
 
-          mapfile -t numbers < <(
-            EXPECTED_SHA="$expected_sha" gh pr list --repo "$GITHUB_REPOSITORY" --state open \
-              --json number,headRefName,headRefOid --limit 1000 |
-              EXPECTED_SHA="$expected_sha" python -c 'import json,os,sys; expected=os.environ.get("EXPECTED_SHA", ""); rows=json.load(sys.stdin); [print(row["number"]) for row in rows if str(row.get("headRefName", "")).startswith("journal/maintainer/") and (not expected or row.get("headRefOid") == expected)]'
-          )
+          pull_requests=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+            --json number,headRefName,headRefOid --limit 1000)
+          numbers_text=$(printf '%s' "$pull_requests" | EXPECTED_SHA="$expected_sha" python -c '
+          import json, os, sys
+          expected = os.environ.get("EXPECTED_SHA", "")
+          rows = json.load(sys.stdin)
+          for row in rows:
+              if (str(row.get("headRefName", "")).startswith("journal/maintainer/")
+                      and (not expected or row.get("headRefOid") == expected)):
+                  print(row["number"])
+          ')
+          numbers=()
+          if [[ -n "$numbers_text" ]]; then
+            mapfile -t numbers <<< "$numbers_text"
+          fi
 
           if [ "${#numbers[@]}" -eq 0 ]; then
             echo "No open Journal Maintainer PR matches this trigger; no promotion decision was made."

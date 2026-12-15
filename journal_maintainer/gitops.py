@@ -223,11 +223,6 @@ def evaluate_github_promotion(
     checks = client.check_runs(config.owner, config.atlas_repo, sha)
     statuses_response = client.combined_status(config.owner, config.atlas_repo, sha)
     statuses = [status for status in (statuses_response.get("statuses") or []) if isinstance(status, dict)]
-    check_success = all(
-        str(check.get("status") or "").lower() == "completed"
-        and str(check.get("conclusion") or "").lower() == "success"
-        for check in checks
-    )
     protection = client.branch_protection(
         config.owner,
         config.atlas_repo,
@@ -248,6 +243,7 @@ def evaluate_github_promotion(
                 required_specs[context] = str(app_id) if app_id is not None else None
 
     missing_required: list[str] = []
+    unsuccessful_required: list[str] = []
     for context, required_app_id in required_specs.items():
         matching_checks = [
             check for check in checks
@@ -257,25 +253,42 @@ def evaluate_github_promotion(
                 or str((check.get("app") if isinstance(check.get("app"), dict) else {}).get("id") or "") == required_app_id
             )
         ]
+        if matching_checks:
+            # Optional check runs can be skipped, and reruns leave older
+            # attempts on the same SHA. Evaluate the newest exact required
+            # context rather than treating every non-required run as a gate.
+            latest_check = max(
+                matching_checks,
+                key=lambda item: (
+                    str(item.get("started_at") or item.get("created_at") or ""),
+                    int(item.get("id") or 0) if str(item.get("id") or "").isdigit() else 0,
+                ),
+            )
+            if (
+                str(latest_check.get("status") or "").lower() != "completed"
+                or str(latest_check.get("conclusion") or "").lower() != "success"
+            ):
+                unsuccessful_required.append(context)
+            continue
+
         matching_statuses = [
             status for status in statuses
             if required_app_id is None and str(status.get("context") or "") == context
         ]
-        if not matching_checks and not matching_statuses:
+        if not matching_statuses:
             missing_required.append(context)
-
-    combined_state = str(statuses_response.get("state") or "").lower()
-    # GitHub Check Runs and legacy commit statuses use separate APIs. An
-    # empty legacy status collection can report pending even when all required
-    # Checks API runs are complete. Require legacy success when legacy rows
-    # exist, and reject explicit failure/error states either way.
-    status_success = all(str(status.get("state") or "").lower() == "success" for status in statuses)
-    if statuses and combined_state != "success":
-        status_success = False
-    elif not statuses and combined_state in {"failure", "error"}:
-        status_success = False
+        else:
+            latest_status = max(
+                matching_statuses,
+                key=lambda item: (
+                    str(item.get("updated_at") or item.get("created_at") or ""),
+                    int(item.get("id") or 0) if str(item.get("id") or "").isdigit() else 0,
+                ),
+            )
+            if str(latest_status.get("state") or "").lower() != "success":
+                unsuccessful_required.append(context)
     required_present = bool(required_specs) and not missing_required
-    required_ok = check_success and status_success and required_present
+    required_ok = required_present and not unsuccessful_required
     settings = client.repo_settings(config.owner, config.atlas_repo)
     allowed = settings.get("allow_auto_merge")
     origin_ok = verify_maintainer_provenance(
@@ -299,6 +312,8 @@ def evaluate_github_promotion(
         eligibility.reasons.append("required-check configuration could not be confirmed from branch protection")
     elif missing_required:
         eligibility.reasons.append("required contexts are absent for this exact head SHA: " + ", ".join(missing_required))
+    elif unsuccessful_required:
+        eligibility.reasons.append("required contexts are not successful for this exact head SHA: " + ", ".join(unsuccessful_required))
     return eligibility
 
 

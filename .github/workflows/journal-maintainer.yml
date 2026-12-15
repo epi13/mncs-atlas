@@ -35,11 +35,12 @@ concurrency:
   cancel-in-progress: false
 
 # The producer pushes one journal-only branch, opens/updates its PR, and
-# attaches the journal-maintainer label. Nothing here merges.
+# attaches the journal-maintainer label. Nothing here merges. Its default
+# workflow token is read-only; narrowly scoped App tokens own writes.
 permissions:
-  contents: write
-  pull-requests: write
-  issues: write
+  contents: read
+  pull-requests: read
+  issues: read
 
 jobs:
   journal:
@@ -98,13 +99,13 @@ jobs:
       - name: Mint read-only family evidence token
         id: family-read-token
         env:
-          MNCS_JOURNAL_APP_ID: ${{ secrets.MNCS_JOURNAL_APP_ID }}
-          MNCS_JOURNAL_APP_PRIVATE_KEY: ${{ secrets.MNCS_JOURNAL_APP_PRIVATE_KEY }}
-        if: env.MNCS_JOURNAL_APP_ID != '' && env.MNCS_JOURNAL_APP_PRIVATE_KEY != ''
+          MNCS_JOURNAL_READ_APP_ID: ${{ secrets.MNCS_JOURNAL_READ_APP_ID }}
+          MNCS_JOURNAL_READ_APP_PRIVATE_KEY: ${{ secrets.MNCS_JOURNAL_READ_APP_PRIVATE_KEY }}
+        if: env.MNCS_JOURNAL_READ_APP_ID != '' && env.MNCS_JOURNAL_READ_APP_PRIVATE_KEY != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.0.0
         with:
-          app-id: ${{ env.MNCS_JOURNAL_APP_ID }}
-          private-key: ${{ env.MNCS_JOURNAL_APP_PRIVATE_KEY }}
+          app-id: ${{ env.MNCS_JOURNAL_READ_APP_ID }}
+          private-key: ${{ env.MNCS_JOURNAL_READ_APP_PRIVATE_KEY }}
           owner: epi13
           repositories: ${{ steps.repository-scope.outputs.repositories }}
           permission-contents: read
