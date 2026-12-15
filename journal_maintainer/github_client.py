@@ -197,6 +197,13 @@ class GitHubClient:
                 str(item.get("message") or item) for item in data["errors"] if isinstance(item, dict)
             )
             return False, messages or "auto-merge GraphQL errors"
+        payload = data.get("data") if isinstance(data, dict) else None
+        mutation = payload.get("enablePullRequestAutoMerge") if isinstance(payload, dict) else None
+        pull = mutation.get("pullRequest") if isinstance(mutation, dict) else None
+        request = pull.get("autoMergeRequest") if isinstance(pull, dict) else None
+        enabled_at = request.get("enabledAt") if isinstance(request, dict) else None
+        if not isinstance(enabled_at, str) or not enabled_at:
+            return False, "GitHub did not confirm that auto-merge was enabled"
         return True, "auto-merge enabled"
 
     def pull_status(self, owner: str, repo: str, number: int) -> JsonObject:

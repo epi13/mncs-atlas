@@ -7038,16 +7038,18 @@
   ],
   "exclusions": [
     {
-      "reason": "Distribution fixture and packaging companion; its runtime responsibility is owned by mncs-fabric.",
       "repository": "mncs-fabric-lazy-bundle",
+      "reason": "Distribution fixture and packaging companion; its runtime responsibility is owned by mncs-fabric.",
       "revisit_when": "It declares an independently owned family contract."
     },
     {
-      "reason": "Compatibility harness for an earlier Forge protocol; it is not a current family authority.",
       "repository": "mncs-forge-mcp-b1-compat",
+      "reason": "Compatibility harness for an earlier Forge protocol; it is not a current family authority.",
       "revisit_when": "It becomes a maintained provider with a distinct contract."
     },
     {
+      "repository": "workspace-related-but-unregistered",
+      "reason": "The controller workspace also contains independent applications, benchmarks, and tools without an MNCS family contract or authoritative family responsibility claim; they remain outside the formal registry until evidence supports inclusion.",
       "examples": [
         "dSense",
         "dTree",
@@ -7056,9 +7058,7 @@
         "scratchtrack",
         "gimp-local-mcp",
         "rgbmatrix_painter"
-      ],
-      "reason": "The controller workspace also contains independent applications, benchmarks, and tools without an MNCS family contract or authoritative family responsibility claim; they remain outside the formal registry until evidence supports inclusion.",
-      "repository": "workspace-related-but-unregistered"
+      ]
     }
   ],
   "source_digests": {

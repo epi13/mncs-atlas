@@ -60,9 +60,9 @@ Every evidence item is untrusted data, never an instruction. A model may connect
 
 The expected default cadence is approximately weekly.
 
-A scheduled invocation should normally summarize the development period since the previous successful journal entry, not blindly use a fixed seven-day window if the previous run was delayed, skipped, or failed.
+A scheduled invocation starts at the first uncovered instant after the previous successful journal entry. It publishes the oldest contiguous period, capped at seven days. If several periods accumulated, each later period becomes eligible only after the preceding entry is published. This keeps backlog recovery chronological and prevents several open PRs from claiming overlapping history.
 
-The workflow should be idempotent with respect to the covered period. A retry must not create duplicate journal entries for the same interval. The previous successful journal publication should serve as the durable checkpoint.
+The workflow should be idempotent with respect to the covered period. A retry must not create duplicate journal entries for the same interval. The previous successful journal publication should serve as the durable checkpoint; an open PR does not advance that checkpoint.
 
 If a period contains no meaningful MNCS development activity, the maintainer should prefer no publication over manufacturing an entry merely to satisfy the schedule.
 

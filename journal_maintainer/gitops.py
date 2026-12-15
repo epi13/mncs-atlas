@@ -162,7 +162,11 @@ def verify_maintainer_provenance(
     actor = pull.get("user") if isinstance(pull.get("user"), dict) else {}
     login = str(actor.get("login") or "")
     actor_type = str(actor.get("type") or "")
-    bot_identity = login == app_slug or (actor_type == "Bot" and login.endswith("[bot]"))
+    expected_logins: set[str] = set()
+    if app_slug:
+        expected_logins = {app_slug}
+        expected_logins.add(app_slug if app_slug.endswith("[bot]") else f"{app_slug}[bot]")
+    bot_identity = actor_type == "Bot" and login in expected_logins
     return (
         str(head.get("ref") or "") == branch
         and (full_name == expected or full_name == f"{owner}:{branch}")
@@ -179,17 +183,31 @@ def evaluate_github_promotion(
     path_check: PathCheckResult,
     validation_ok: bool,
     ambiguity: bool,
+    expected_head_sha: str | None = None,
 ) -> AutoMergeEligibility:
     """Fetch current GitHub state and evaluate a single immutable head snapshot."""
     number = pull.get("number")
     if not isinstance(number, int):
         return AutoMergeEligibility(False, ["pull request number is missing"])
+    observed_head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
+    observed_sha = str(observed_head.get("sha") or "")
+    expected_sha = expected_head_sha or observed_sha
+    if not expected_sha:
+        return AutoMergeEligibility(False, ["exact PR head SHA could not be confirmed"])
+    if expected_head_sha and observed_sha and expected_head_sha != observed_sha:
+        return AutoMergeEligibility(False, ["workflow event head SHA does not match the inspected PR head"])
     current = client.pull_status(config.owner, config.atlas_repo, number)
     head = current.get("head") if isinstance(current.get("head"), dict) else {}
     sha = str(head.get("sha") or "")
     branch = str(head.get("ref") or "")
     if not sha:
         return AutoMergeEligibility(False, ["exact PR head SHA could not be confirmed"])
+    if sha != expected_sha:
+        return AutoMergeEligibility(False, ["head SHA changed after the triggering CI revision was observed"])
+    observed_base = pull.get("base") if isinstance(pull.get("base"), dict) else {}
+    current_base = current.get("base") if isinstance(current.get("base"), dict) else {}
+    if observed_base.get("sha") and current_base.get("sha") != observed_base.get("sha"):
+        return AutoMergeEligibility(False, ["base SHA changed after the complete PR diff was checked"])
     reviews = client.pull_reviews(config.owner, config.atlas_repo, number)
     requested = any(
         str(review.get("state") or "").upper() == "CHANGES_REQUESTED"
@@ -203,8 +221,9 @@ def evaluate_github_promotion(
     }
     hold = bool(labels.intersection({"human-hold", "journal-maintainer:hold", "hold"}))
     checks = client.check_runs(config.owner, config.atlas_repo, sha)
-    statuses = client.combined_status(config.owner, config.atlas_repo, sha)
-    check_success = bool(checks) and all(
+    statuses_response = client.combined_status(config.owner, config.atlas_repo, sha)
+    statuses = [status for status in (statuses_response.get("statuses") or []) if isinstance(status, dict)]
+    check_success = all(
         str(check.get("status") or "").lower() == "completed"
         and str(check.get("conclusion") or "").lower() == "success"
         for check in checks
@@ -215,25 +234,54 @@ def evaluate_github_promotion(
         str((current.get("base") if isinstance(current.get("base"), dict) else {}).get("ref") or config.base_branch),
     )
     required_block = protection.get("required_status_checks") if isinstance(protection, dict) else None
-    required_contexts = [
-        str(context) for context in (required_block.get("contexts") or [])
-    ] if isinstance(required_block, dict) else []
-    check_names = {str(check.get("name") or "") for check in checks}
-    status_names = {str(status.get("context") or "") for status in (statuses.get("statuses") or []) if isinstance(status, dict)}
-    required_present = bool(required_contexts) and all(
-        context in check_names or context in status_names or any(context in name for name in check_names)
-        for context in required_contexts
-    )
-    # Missing/unknown combined status or unconfigured required checks is not
-    # success; promotion is fail-closed.
-    status_success = str(statuses.get("state") or "").lower() == "success"
+    required_specs: dict[str, str | None] = {}
+    if isinstance(required_block, dict):
+        for context in required_block.get("contexts") or []:
+            if isinstance(context, str) and context:
+                required_specs[context] = None
+        for item in required_block.get("checks") or []:
+            if not isinstance(item, dict):
+                continue
+            context = item.get("context")
+            if isinstance(context, str) and context:
+                app_id = item.get("app_id")
+                required_specs[context] = str(app_id) if app_id is not None else None
+
+    missing_required: list[str] = []
+    for context, required_app_id in required_specs.items():
+        matching_checks = [
+            check for check in checks
+            if str(check.get("name") or "") == context
+            and (
+                required_app_id is None
+                or str((check.get("app") if isinstance(check.get("app"), dict) else {}).get("id") or "") == required_app_id
+            )
+        ]
+        matching_statuses = [
+            status for status in statuses
+            if required_app_id is None and str(status.get("context") or "") == context
+        ]
+        if not matching_checks and not matching_statuses:
+            missing_required.append(context)
+
+    combined_state = str(statuses_response.get("state") or "").lower()
+    # GitHub Check Runs and legacy commit statuses use separate APIs. An
+    # empty legacy status collection can report pending even when all required
+    # Checks API runs are complete. Require legacy success when legacy rows
+    # exist, and reject explicit failure/error states either way.
+    status_success = all(str(status.get("state") or "").lower() == "success" for status in statuses)
+    if statuses and combined_state != "success":
+        status_success = False
+    elif not statuses and combined_state in {"failure", "error"}:
+        status_success = False
+    required_present = bool(required_specs) and not missing_required
     required_ok = check_success and status_success and required_present
     settings = client.repo_settings(config.owner, config.atlas_repo)
     allowed = settings.get("allow_auto_merge")
     origin_ok = verify_maintainer_provenance(
         current, owner=config.owner, repo=config.atlas_repo, branch=branch, app_slug=getattr(config, "github_app_slug", None)
     ) and MAINTAINER_LABEL in {str(label.get("name") or "") for label in current.get("labels") or [] if isinstance(label, dict)}
-    return evaluate_auto_merge(
+    eligibility = evaluate_auto_merge(
         originated_from_maintainer=origin_ok,
         origin_verified=origin_ok,
         path_check=path_check,
@@ -245,8 +293,13 @@ def evaluate_github_promotion(
         human_hold=hold,
         required_checks_ok=required_ok,
         head_sha=sha,
-        evaluated_head_sha=sha,
+        evaluated_head_sha=expected_sha,
     )
+    if not required_specs:
+        eligibility.reasons.append("required-check configuration could not be confirmed from branch protection")
+    elif missing_required:
+        eligibility.reasons.append("required contexts are absent for this exact head SHA: " + ", ".join(missing_required))
+    return eligibility
 
 
 def try_enable_auto_merge(client: GitHubClient, pull: dict) -> tuple[bool, str]:

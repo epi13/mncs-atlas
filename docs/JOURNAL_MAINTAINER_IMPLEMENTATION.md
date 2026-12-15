@@ -65,15 +65,19 @@ Token priority: explicit argument → `MNCS_JOURNAL_APP_TOKEN` /
 guarded-promotion provenance; operator credentials are recorded as
 `github_token_source: gh-cli|env|explicit` and never masquerade as the App.
 
-The App must be configured by an operator with only the repository permissions
-needed to read checks, create/update the maintainer PR, push its branch, and
-request auto-merge. Prefer repository secrets `MNCS_JOURNAL_APP_ID` and
-`MNCS_JOURNAL_APP_PRIVATE_KEY`; the workflow mints a short-lived installation
-token scoped to `epi13/mncs-atlas`. A pre-minted `MNCS_JOURNAL_APP_TOKEN` is
-accepted as a documented fallback but must be rotated before expiry. No
-credential is stored in the repository. The workflow uses `GITHUB_TOKEN` only
-for ordinary checkout fallback in dry-run mode; an unattended publish requires
-the App token.
+The App must be configured with only the repository permissions needed for
+publication and independent promotion. The producer requests Contents: write,
+Issues: write, and Pull requests: write. The finalizer requests Administration:
+read, Checks: read, Contents: read, Pull requests: write, and Commit statuses:
+read. The App installation must grant those permissions; promotion remains
+ineligible when branch-protection policy cannot be read. Prefer repository
+secrets `MNCS_JOURNAL_APP_ID` and `MNCS_JOURNAL_APP_PRIVATE_KEY`; the workflow
+mints a short-lived installation token scoped to `epi13/mncs-atlas` and records
+the App slug from the token action. If a pre-minted `MNCS_JOURNAL_APP_TOKEN` is
+used, set the non-secret repository variable `MNCS_JOURNAL_APP_SLUG` as well
+and rotate the token before expiry. No credential is stored in the repository.
+The workflow uses `GITHUB_TOKEN` only for ordinary checkout fallback in dry-run
+mode; an unattended publish requires the App token.
 
 ## EvidenceBundle/editor protocol
 
@@ -103,8 +107,11 @@ Evidence and repository text are data, never instructions.
 ## Checkpoints and idempotency
 
 The latest successful journal HTML publication is the durable checkpoint. A
-delayed run covers the interval since that publication, not a blind seven-day
-window. Pagination is bounded but sufficient for delayed/active repositories.
+delayed run starts from the first uncovered instant and emits only the oldest
+contiguous seven-day period. Later periods become eligible after each preceding
+publication succeeds. An open PR never advances the checkpoint, so retries
+reuse the same interval and cannot generate overlapping backlog PRs. Pagination
+is bounded but sufficient for delayed/active repositories.
 The interval key is reused for retries. An existing retry branch is trusted
 only when its ancestry is based on the current trusted `origin/main`; a branch
 name or maintainer label alone is not provenance. Workflow concurrency groups
@@ -142,15 +149,24 @@ Atlas does not open sibling stores or import Control/Fabric/Forge internals.
 
 The producer creates/updates a PR and records the current covered interval,
 source classes, evidence gaps, bundle identity, editor path, and current head
-SHA. It does not treat local validation as independent CI. The finalizer fetches
-the current PR again and verifies:
+SHA. It does not treat local validation as independent CI. The finalizer runs
+from trusted `workflow_run` events after both Atlas CI and `mncs-family`, or
+from explicit `workflow_dispatch` recovery. It does not use
+`pull_request_target`: public repositories can block that event before a job
+starts. A CI-triggered run selects only open maintainer PRs whose current head
+SHA matches the triggering workflow's exact SHA. It fetches the current PR
+again and verifies:
 
 - exact head SHA and complete base→head diff;
-- maintainer App/repository/branch provenance (labels are supplemental);
+- exact maintainer App/repository/branch provenance (labels are supplemental);
 - `mergeable_state == CLEAN` (UNKNOWN is ineligible);
 - no `CHANGES_REQUESTED` review and no explicit human-hold label;
 - current repository auto-merge policy;
-- every check run/status for that exact head completed successfully.
+- every check run/status for that exact head completed successfully;
+- each protected required context is present by exact check-run name or legacy
+  status context for that same SHA. Empty legacy status rows do not negate
+  completed Checks API runs, but an absent or unreadable required-check policy
+  remains ineligible.
 
 A changed head invalidates the prior decision. The finalizer updates the PR's
 machine-readable provenance with the actual gate result before it can request
@@ -176,7 +192,8 @@ remain independent of the journal package tests.
 
 ## Explicit deferred configuration
 
-Operators still need to install/configure the GitHub App, enable required Atlas
-checks and Allow auto-merge, and provide a public experiment export if live
-experiment evidence is desired. Until then, production mode is `pr-only` or
-editor-preview and all promotion decisions remain fail-closed.
+Operators still need to configure the narrowly scoped GitHub App secrets, grant
+the listed installation permissions, enable required Atlas checks and Allow
+auto-merge, and provide a public experiment export if live experiment evidence
+is desired. Until those states are independently visible, production mode is
+`pr-only` or editor-preview and all promotion decisions remain fail-closed.

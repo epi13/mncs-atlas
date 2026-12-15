@@ -126,13 +126,20 @@ class RegistryTests(unittest.TestCase):
         self.assertIn("registry_hash", validate_registry(registry)[0])
 
     def test_context_capsule_is_compact_and_identifies_checkout(self) -> None:
-        result = subprocess.run(
-            [sys.executable, "-m", "registry", "context", "../mncs-numerics", "--json"],
-            cwd=ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        with tempfile.TemporaryDirectory(prefix="atlas-context-") as directory:
+            checkout = Path(directory) / "mncs-numerics"
+            manifest_path = checkout / ".mncs" / "project.json"
+            manifest_path.parent.mkdir(parents=True)
+            manifest_path.write_text(
+                json.dumps({"repository": "mncs-numerics"}), encoding="utf-8"
+            )
+            result = subprocess.run(
+                [sys.executable, "-m", "registry", "context", str(checkout), "--json"],
+                cwd=ROOT,
+                check=False,
+                capture_output=True,
+                text=True,
+            )
         self.assertEqual(result.returncode, 0, result.stderr)
         capsule = json.loads(result.stdout)
         self.assertEqual(capsule["schema_version"], "mncs-atlas.context-capsule/v1")
@@ -172,15 +179,22 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(any(item["id"].startswith("mncs-control-mcp.") for item in operator_manifest["provides"]))
 
     def test_workspace_manifest_overrides_pinned_snapshot(self) -> None:
-        registry = build_registry(output=None, workspace_roots=[ROOT.parent / "mncs-harness"])
+        snapshot = json.loads(
+            (ROOT / "registry" / "manifest-snapshot.json").read_text(encoding="utf-8")
+        )
+        harness_manifest = next(
+            row for row in snapshot["manifests"] if row["repository"] == "mncs-harness"
+        )
+        harness_manifest = {**harness_manifest, "revision": 999, "manifest_location": "in-repository"}
+        with tempfile.TemporaryDirectory(prefix="atlas-workspace-") as directory:
+            harness_root = Path(directory) / "mncs-harness"
+            manifest_path = harness_root / ".mncs" / "project.json"
+            manifest_path.parent.mkdir(parents=True)
+            manifest_path.write_text(json.dumps(harness_manifest), encoding="utf-8")
+            registry = build_registry(output=None, workspace_roots=[harness_root])
         harness = next(row for row in registry["projects"] if row["id"] == "mncs-harness")
         self.assertEqual(harness["manifest"]["origin"], "repository:.mncs/project.json")
-        # The override mechanism is pinned, not the sibling's revision: the
-        # compiled revision must track the live workspace manifest exactly.
-        live = json.loads(
-            (ROOT.parent / "mncs-harness" / ".mncs" / "project.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(harness["manifest"]["revision"], live["revision"])
+        self.assertEqual(harness["manifest"]["revision"], harness_manifest["revision"])
 
     def test_generated_human_registry_view_is_derived(self) -> None:
         rendered = subprocess.run(

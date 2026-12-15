@@ -8,7 +8,7 @@ a second article.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .journal_html import (
@@ -74,9 +74,12 @@ def determine_checkpoint(
             notes=notes,
         )
 
+    period_limit = start + timedelta(days=7) - timedelta(seconds=1)
+    covered_end = min(moment, period_limit)
+    backlog = moment > period_limit
     covered = CoveredInterval(
         start=start,
-        end=moment,
+        end=covered_end,
         previous_publication_id=previous.publication_id,
         derived_from="previous-successful-publication",
     )
@@ -92,7 +95,13 @@ def determine_checkpoint(
         )
 
     retry = bool(retry_branch)
-    if covered.delayed:
+    if backlog:
+        hint = RunOutcome.DELAYED
+        notes.append(
+            f"Publication backlog detected; emitting the oldest seven-day period {covered.key}. "
+            "Later periods become eligible after this publication succeeds."
+        )
+    elif covered.delayed:
         hint = RunOutcome.DELAYED
         notes.append(f"Interval spans {covered.days} days; this is a delayed run rather than a fixed seven-day window.")
     elif retry:

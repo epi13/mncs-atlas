@@ -1,0 +1,15 @@
+{
+  "name": "mncs-atlas-journal-maintenance",
+  "working_checkout": "current",
+  "workspace_scope": {
+    "repositories": ["mncs-atlas"]
+  },
+  "intent": {
+    "goal": "Maintain Atlas journal generation, independent verification, promotion, publication, and ecosystem orientation.",
+    "repositories": ["mncs-atlas"],
+    "constraints": [
+      "Keep Atlas implementation and evidence in mncs-atlas.",
+      "Preserve independent verification, provenance, protected paths, required checks, human holds, and fail-closed publication."
+    ]
+  }
+}
