@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Callable
 
 from ..github_client import GitHubClient
 from ..http import HttpError
@@ -49,6 +50,10 @@ def gather_github(
         commits: list[dict] = []
         releases: list[dict] = []
         endpoint_errors: list[str] = []
+
+        def record_file_error(error: HttpError) -> None:
+            _record_file_error(error, repo_full, endpoint_errors, errors)
+
         try:
             pulls = client.list_pulls(project.owner, project.repo, state="all", per_page=50)
         except HttpError as error:
@@ -98,7 +103,7 @@ def gather_github(
                 project=project,
                 kind=EvidenceKind.MERGED_PR,
                 retrieved=retrieved,
-                files=_maybe_files(client, project, raw),
+                files=_maybe_files(client, project, raw, on_error=record_file_error),
             )
             if item:
                 items.append(item)
@@ -110,7 +115,7 @@ def gather_github(
                 project=project,
                 kind=EvidenceKind.OPEN_PR,
                 retrieved=retrieved,
-                files=_maybe_files(client, project, raw),
+                files=_maybe_files(client, project, raw, on_error=record_file_error),
             )
             if item:
                 items.append(item)
@@ -151,6 +156,8 @@ def gather_github(
                     confidence=Confidence.HIGH,
                 )
             )
+        if endpoint_errors and repository_statuses.get(repo_full) != SourceStatus.UNAVAILABLE:
+            repository_statuses[repo_full] = SourceStatus.PARTIAL
 
     repo_count = len(repository_statuses)
     unavailable_count = sum(status == SourceStatus.UNAVAILABLE for status in repository_statuses.values())
@@ -180,12 +187,22 @@ def gather_github(
         consulted=True,
         items=_dedupe(items),
         gap=gap,
-        detail=f"Inspected {len(projects)} Atlas-mapped repositories." if not gap else gap,
+        detail=(
+            f"Attempted evidence retrieval from {len(repository_statuses)} Atlas-registered repositories."
+            if not gap
+            else "; ".join(errors[:8])
+        ),
         repository_statuses=repository_statuses,
     )
 
 
-def _maybe_files(client: GitHubClient, project: FamilyProject, raw: dict) -> list[str]:
+def _maybe_files(
+    client: GitHubClient,
+    project: FamilyProject,
+    raw: dict,
+    *,
+    on_error: Callable[[HttpError], None] | None = None,
+) -> list[str]:
     number = raw.get("number")
     if not isinstance(number, int) or not project.owner or not project.repo:
         return []
@@ -200,8 +217,21 @@ def _maybe_files(client: GitHubClient, project: FamilyProject, raw: dict) -> lis
             for detail in details if isinstance(detail, dict)
         ]
         return [scrub_text(detail.get("filename"), limit=200) for detail in details if detail.get("filename")]
-    except HttpError:
+    except HttpError as error:
+        if on_error is not None:
+            on_error(error)
         return []
+
+
+def _record_file_error(
+    error: HttpError,
+    repo_full: str,
+    endpoint_errors: list[str],
+    errors: list[str],
+) -> None:
+    message = f"{repo_full} pull files: {error}"
+    endpoint_errors.append(message)
+    errors.append(message)
 
 
 def _from_issue(

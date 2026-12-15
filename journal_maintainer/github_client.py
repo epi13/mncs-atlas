@@ -53,11 +53,18 @@ class GitHubClient:
             page_params["page"] = str(page)
             data = self.get(path, page_params)
             if not isinstance(data, list):
-                break
-            batch = [item for item in data if isinstance(item, dict)]
+                raise HttpError("INVALID_RESPONSE", f"expected a paged list from {path}")
+            if any(not isinstance(item, dict) for item in data):
+                raise HttpError("INVALID_RESPONSE", f"paged response from {path} contains a non-object record")
+            batch = data
             records.extend(batch)
             if len(batch) < int(params.get("per_page", "50")):
                 break
+            if page == max_pages:
+                raise HttpError(
+                    "PAGINATION_LIMIT",
+                    f"{path} returned a full page at the configured {max_pages}-page limit; completeness is unknown",
+                )
         return records
 
     def post(self, path: str, payload: dict[str, Any]) -> Any:

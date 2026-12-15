@@ -21,11 +21,6 @@ DEFAULT_ATLAS_REPO = "mncs-atlas"
 DEFAULT_BASE_BRANCH = "main"
 CANONICAL_PAGES_URL = "https://epi13.github.io/mncs-atlas/"
 
-# Public operator repositories that Atlas marks deployment-private in the
-# orientation map but that still have inspectable GitHub history.
-EXTRA_PUBLIC_REPOSITORIES = ("epi13/mncs-control-mcp",)
-
-
 @dataclass
 class MaintainerConfig:
     root: Path
@@ -33,6 +28,9 @@ class MaintainerConfig:
     atlas_repo: str = DEFAULT_ATLAS_REPO
     base_branch: str = DEFAULT_BASE_BRANCH
     github_token: str | None = None
+    # Read-only family evidence can use a broader, read-only installation
+    # token while PR updates use the Atlas-only writer token above.
+    github_read_token: str | None = None
     # Where the API token came from. Only an explicit Journal Maintainer App
     # token may act as the App identity; a local operator credential (gh CLI,
     # GITHUB_TOKEN) is recorded here so provenance never conflates them.
@@ -53,7 +51,6 @@ class MaintainerConfig:
     github_app_token: str | None = None
     github_app_slug: str | None = None
     user_agent: str = "mncs-atlas-journal-maintainer/0.1"
-    extra_repositories: tuple[str, ...] = EXTRA_PUBLIC_REPOSITORIES
 
     @property
     def site(self) -> Path:
@@ -76,6 +73,7 @@ def load_config(
     root: Path | None = None,
     *,
     github_token: str | None = None,
+    github_read_token: str | None = None,
     commons_url: str | None = None,
     experiments_file: Path | None = None,
     hints_file: Path | None = None,
@@ -98,6 +96,11 @@ def load_config(
         if discovered:
             token = discovered
             token_source = "gh-cli"
+    read_token = (
+        github_read_token
+        or os.environ.get("MNCS_JOURNAL_READ_TOKEN")
+        or token
+    )
     commons = commons_url or os.environ.get("MNCS_COMMONS_URL")
     experiments = experiments_file
     if experiments is None and os.environ.get("MNCS_EXPERIMENT_SNAPSHOT"):
@@ -111,6 +114,7 @@ def load_config(
     return MaintainerConfig(
         root=resolved_root,
         github_token=token,
+        github_read_token=read_token,
         github_token_source=token_source,
         commons_url=commons,
         commons_allow_http=os.environ.get("MNCS_COMMONS_ALLOW_HTTP") == "1",
@@ -165,53 +169,92 @@ def parse_github_repo(url: str | None) -> tuple[str, str] | None:
 
 
 def load_family_projects(config: MaintainerConfig) -> list[FamilyProject]:
-    atlas = json.loads(config.atlas_json.read_text(encoding="utf-8"))
-    projects: list[FamilyProject] = []
-    seen: set[tuple[str, str]] = set()
+    """Union Atlas's family identity sources into a complete evidence scope.
 
-    def add(component: dict, *, operator: bool) -> None:
+    The project catalog is the broad machine identity source. The central
+    manifest snapshot and curated human Atlas map supplement it; all three
+    are deduplicated by canonical GitHub owner/repository identity.
+    """
+
+    catalog_path = config.root / "registry" / "project-catalog.json"
+    snapshot_path = config.root / "registry" / "manifest-snapshot.json"
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
+    atlas = json.loads(config.atlas_json.read_text(encoding="utf-8"))
+    if not isinstance(catalog, dict) or not isinstance(catalog.get("projects"), list):
+        raise ValueError(f"{catalog_path} has no project list")
+    if not isinstance(snapshot, dict) or not isinstance(snapshot.get("manifests"), list):
+        raise ValueError(f"{snapshot_path} has no manifest list")
+    if not isinstance(atlas, dict):
+        raise ValueError(f"{config.atlas_json} must contain an object")
+
+    projects_by_repository: dict[tuple[str, str], FamilyProject] = {}
+
+    def rows(payload: dict, key: str, path: Path) -> list[dict]:
+        values = payload.get(key)
+        if not isinstance(values, list) or any(not isinstance(item, dict) for item in values):
+            raise ValueError(f"{path} has a malformed {key} list")
+        return values
+
+    def add(component: dict, *, operator: bool, source: str) -> None:
         repository = component.get("repository")
         parsed = parse_github_repo(repository)
         owner = repo = None
         if parsed:
             owner, repo = parsed
-            if (owner, repo) in seen:
+            key = (owner.lower(), repo.lower())
+            existing = projects_by_repository.get(key)
+            if existing:
+                existing.operator = existing.operator or operator
+                # Prefer the richer catalog metadata while filling fields
+                # supplied only by the curated map.
+                if not existing.maturity:
+                    existing.maturity = component.get("maturity") or component.get("lifecycle")
+                if not existing.authority_class:
+                    existing.authority_class = component.get("authority_class")
                 return
-            seen.add((owner, repo))
-        projects.append(
-            FamilyProject(
-                project_id=str(component.get("id") or repo or component.get("name") or "unknown"),
-                name=str(component.get("name") or component.get("id") or "unknown"),
-                repository=repository,
-                owner=owner,
-                repo=repo,
-                role=str(component.get("role") or ""),
-                maturity=component.get("maturity"),
-                authority_class=component.get("authority_class"),
-                operator=operator,
-            )
+        else:
+            # Central family manifests identify projects by stable project
+            # ID. They supplement missing catalog rows under the family
+            # owner's canonical GitHub naming convention.
+            project_id = str(component.get("id") or component.get("repository") or "")
+            if source == "manifest" and project_id:
+                existing = next(
+                    (
+                        item
+                        for item in projects_by_repository.values()
+                        if item.project_id.lower() == project_id.lower()
+                    ),
+                    None,
+                )
+                if existing:
+                    existing.operator = existing.operator or operator
+                    return
+                owner = DEFAULT_OWNER
+                repo = project_id
+                repository = f"https://github.com/{owner}/{repo}"
+                key = (owner.lower(), repo.lower())
+            else:
+                raise ValueError(f"{source} repository entry lacks a canonical GitHub identity")
+        project = FamilyProject(
+            project_id=str(component.get("id") or repo or component.get("name") or "unknown"),
+            name=str(component.get("name") or component.get("id") or "unknown"),
+            repository=repository,
+            owner=owner,
+            repo=repo,
+            role=str(component.get("role") or ""),
+            maturity=component.get("maturity") or component.get("lifecycle"),
+            authority_class=component.get("authority_class"),
+            operator=operator,
         )
+        projects_by_repository[key] = project
 
-    for component in atlas.get("projects") or []:
-        if isinstance(component, dict):
-            add(component, operator=False)
-    for component in atlas.get("operator_components") or []:
-        if isinstance(component, dict):
-            add(component, operator=True)
-    for extra in config.extra_repositories:
-        owner, repo = extra.split("/", 1)
-        if (owner, repo) in seen:
-            continue
-        seen.add((owner, repo))
-        projects.append(
-            FamilyProject(
-                project_id=repo,
-                name=repo,
-                repository=f"https://github.com/{owner}/{repo}",
-                owner=owner,
-                repo=repo,
-                role="operator-implementation",
-                operator=True,
-            )
-        )
-    return projects
+    for component in rows(catalog, "projects", catalog_path):
+        add(component, operator=False, source="catalog")
+    for manifest in rows(snapshot, "manifests", snapshot_path):
+        add(manifest, operator=False, source="manifest")
+    for component in rows(atlas, "projects", config.atlas_json):
+        add(component, operator=False, source="atlas")
+    for component in rows(atlas, "operator_components", config.atlas_json):
+        add(component, operator=True, source="atlas-operator")
+    return [projects_by_repository[key] for key in sorted(projects_by_repository)]

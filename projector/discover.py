@@ -92,7 +92,8 @@ def _read_json_dir(
 
 
 def _default_roots(atlas_root: Path) -> tuple[Path, Path | None, Path | None]:
-    workspace = Path(os.environ.get("MNCS_WORKSPACE_ROOT", atlas_root.parent)).resolve()
+    workspace_default = _workspace_parent(atlas_root)
+    workspace = Path(os.environ.get("MNCS_WORKSPACE_ROOT", workspace_default)).resolve()
     commons = Path(os.environ.get("MNCS_COMMONS_ROOT", workspace / "MNCS-Commons"))
     store = Path(os.environ.get("MNCS_STORE_ROOT", workspace / "mncs-store"))
     return (
@@ -100,6 +101,32 @@ def _default_roots(atlas_root: Path) -> tuple[Path, Path | None, Path | None]:
         commons if commons.is_dir() else None,
         store if store.is_dir() else None,
     )
+
+
+def _workspace_parent(atlas_root: Path) -> Path:
+    """Resolve the Projects workspace for both primary and linked checkouts.
+
+    A linked worktree lives below ``.worktrees`` and therefore cannot use its
+    immediate parent as the family workspace. The one-line ``.git`` pointer
+    identifies the shared Git directory and the owning checkout without a
+    recursive scan or a subprocess.
+    """
+
+    marker = atlas_root / ".git"
+    if marker.is_file():
+        try:
+            value = marker.read_text(encoding="utf-8").strip()
+        except OSError:
+            value = ""
+        if value.startswith("gitdir:"):
+            raw = Path(value.split(":", 1)[1].strip())
+            git_dir = (atlas_root / raw).resolve() if not raw.is_absolute() else raw.resolve()
+            worktrees_dir = git_dir.parent
+            common_git_dir = worktrees_dir.parent
+            checkout = common_git_dir.parent
+            if worktrees_dir.name == "worktrees" and common_git_dir.name == ".git":
+                return checkout.parent
+    return atlas_root.parent
 
 
 def _workspace_manifests(workspace: Path) -> Source:

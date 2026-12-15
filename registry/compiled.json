@@ -1721,6 +1721,30 @@
       "manifest": null
     },
     {
+      "id": "mncs-platform",
+      "name": "MNCS Platform",
+      "repository": "https://github.com/epi13/mncs-platform",
+      "role": "platform-abstraction-contracts",
+      "category": "runtime",
+      "lifecycle": "experimental",
+      "authority_class": "platform-capability-contract-authority",
+      "responsibility": "Defines platform abstraction and capability translation contracts for MNCS. The current repository is an architecture and documentation foundation; it does not yet provide a production provider implementation.",
+      "non_goals": [
+        "claiming production provider capabilities",
+        "runtime conformance evidence"
+      ],
+      "language_profile": null,
+      "language_profile_status": "not-declared",
+      "dependencies": [
+        "mncs"
+      ],
+      "checkout_names": [
+        "mncs-platform"
+      ],
+      "aliases": [],
+      "manifest": null
+    },
+    {
       "id": "mncs-reference-studies",
       "name": "MNCS Reference Studies",
       "repository": "https://github.com/epi13/mncs-reference-studies",
@@ -6524,6 +6548,13 @@
       "evidence": []
     },
     {
+      "from": "project:mncs-platform",
+      "to": "project:mncs",
+      "kind": "depends_on",
+      "description": "Declared direct family dependency.",
+      "evidence": []
+    },
+    {
       "from": "project:mncs-reference-studies",
       "to": "capability:empirical-evaluation",
       "kind": "canonical_for",
@@ -7062,7 +7093,7 @@
     }
   ],
   "source_digests": {
-    "project_catalog": "9b5e1f2aec8e40298302015791aafc49f3d87fbe9a7fb791d72a8cfa542539ec",
+    "project_catalog": "e9ac7f942eb0fa8e6672d5a92550d5a69758bfbe559b35390b89a6f5cc1e03e8",
     "capability_claims": "ca8e0cadc52f5da27fac4e0b9e1125b73086faf5cb9b40b54dd2a41781023208",
     "decisions": "88673827c414ec295b6c3092b65ff508fe9715d79c988dafa6b7f4cb911579f7",
     "manifest_snapshot": "2bd4e6782cd22e9354d96a669999701811e11791a37556a6beee13f896ff49d1",
@@ -7086,6 +7117,6 @@
       "ravel": "efcd23c8822c26cb65d0a090ff87c84d67f7cfd50a40347c61e24eb73d7f5ebe"
     }
   },
-  "registry_hash": "9db7f03f1bb200a0ea72dc1b039dc147088d78f060f4fb0987aaccf69dfd11ea",
-  "registry_revision": "9db7f03f1bb200a0"
+  "registry_hash": "9c7c4030d9446a1d83010a6a6b0aac09cc3272dc9e16d08a0b8264505b540ac6",
+  "registry_revision": "9c7c4030d9446a1d"
 }

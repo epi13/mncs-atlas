@@ -1,23 +1,7 @@
 {
   "envelope": {
-    "observed_sources": {
-      "architecture": "sha256:efd5c5673ad9a48afebf504c30594ecaaed73edf6146433802a26e03dc99115a",
-      "catalog": "sha256:9b5e1f2aec8e40298302015791aafc49f3d87fbe9a7fb791d72a8cfa542539ec",
-      "compiled": "sha256:43149cf4a53d967b6b7c677a6f7483c3c51dad5b0401ab15710c0216da589893",
-      "deltas": "sha256:493b57aa3700eb7b6af3f28888e97ae369beb854a16807e090dd2ba4c0a4ab85",
-      "edges": "sha256:19d74853cdd39881023838c2989674a2f9c2af5cd1f011385b14f0f493d14dda",
-      "journal": "sha256:28f9f740820e0e54822e414c6e9171d3163e20ca5d70e2f5ab665a2f16056ccd",
-      "manifests": "sha256:5b65317b01ff8a1df3fe8e4516a503a012c79ce96f531f10e35f2a6982c40b02",
-      "native_status": "sha256:c3dc0d381ee999fba8ab2457440daf4cfa7f9614961ec3f6329e565b5ddbe6fc",
-      "participation": "sha256:d314d75e5789fb5a5886a5268447aee51f62a0ccba74ce06ec8b8616bcacdb5b",
-      "pressures": "sha256:fc10d6eefad87400ae2622fd8eff52d87cafb31351b8b77bd95491e6f7ab6b82",
-      "store_native_status": "sha256:8a91ab0ca7f56946d58e0a87db2fbcb0a6e479b432f9580a46ab0796d1d758af",
-      "store_verification": "sha256:7a8481316bdb6ffbe5bace91db168cbcd9e821a0e5639411b8c70c9df6c3bfbe",
-      "verification": "sha256:888511c09fe214516f0005835e88817f42dfc3d23d6ab7aa5b01e7c92aec474e"
-    },
     "projector": "mncs-atlas.projector",
-    "projector_version": "1",
-    "source_epoch": "sha256:16b5e345a3123175ded3b826704a9db727d70ba79dde298766d80d0df424b627"
+    "projector_version": "1"
   },
   "projection": {
     "capabilities": {
@@ -177,7 +161,7 @@
     "ecosystem": {
       "catalog_description": "Compact family identity facts maintained by Atlas. Repository manifests remain authoritative for repository-local contracts.",
       "observed_but_uncatalogued": [],
-      "project_count": 52,
+      "project_count": 53,
       "projects": [
         {
           "authority_class": "normative-specification",
@@ -188,10 +172,10 @@
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
           "manifest": {
-            "checkout": "machine-native-complexity-development-specification",
+            "checkout": ".mncs-native-family-campaign-20260919-mncds",
             "origin": "repository:.mncs/project.json",
-            "reason": "observed",
-            "revision": 3,
+            "reason": "repository-owned manifest",
+            "revision": 1,
             "status": "present"
           },
           "maturity": "unknown",
@@ -214,11 +198,17 @@
           "id": "mncs",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "machine-native-complexity-standard",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "The standard repository has no repository-owned semantic graph declaration at this synchronization point.",
             "state": "explicit_nonparticipant"
@@ -241,11 +231,17 @@
           "id": "mncs-actions",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-actions",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 7,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Actions",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "Consumes verification plans as the selected-consumer receipt and proof executor.",
             "state": "participant"
@@ -265,8 +261,8 @@
           "manifest": {
             "checkout": "mncs-atlas",
             "origin": "repository:.mncs/project.json",
-            "reason": "observed",
-            "revision": 8,
+            "reason": "repository-owned manifest",
+            "revision": 7,
             "status": "present"
           },
           "maturity": "unknown",
@@ -293,11 +289,17 @@
           "id": "mncs-atomic",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-atomic",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 1,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Atomic",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Atomic-scale and classical particle simulation, spatial partitioning, neighbor lists, force accumulation, and deterministic parallelism pressure.",
           "repository": "https://github.com/epi13/mncs-atomic",
@@ -317,8 +319,8 @@
           "manifest": {
             "checkout": "mncs-automation",
             "origin": "repository:.mncs/project.json",
-            "reason": "observed",
-            "revision": 4,
+            "reason": "repository-owned manifest",
+            "revision": 5,
             "status": "present"
           },
           "maturity": "unknown",
@@ -340,11 +342,17 @@
           "id": "mncs-cli",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-cli",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS CLI",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Typed command-line arguments, subcommands, help, completion, structured errors, and CLI ergonomics for MNCS applications.",
           "repository": "https://github.com/epi13/mncs-cli",
@@ -361,8 +369,8 @@
           "manifest": {
             "checkout": "MNCS-Commons",
             "origin": "repository:.mncs/project.json",
-            "reason": "observed",
-            "revision": 10,
+            "reason": "repository-owned manifest",
+            "revision": 12,
             "status": "present"
           },
           "maturity": "unknown",
@@ -387,11 +395,17 @@
           "id": "mncs-compiler",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-compiler",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 26,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Compiler",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "MNCS-native next-generation compiler architecture and self-hosting pressure; the Stage-0 compiler remains in mncs-language.",
           "repository": "https://github.com/epi13/mncs-compiler",
@@ -408,11 +422,17 @@
           "id": "mncs-control",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-control",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 1,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Control Systems",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Deterministic real-time loops, state estimation, actuator/sensor boundaries, feedback control, and replayable control behavior.",
           "repository": "https://github.com/epi13/mncs-control",
@@ -431,11 +451,17 @@
           "id": "mncs-control-mcp",
           "lifecycle": "active",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-control-mcp",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 3,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Control MCP",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "The control MCP has no repository-owned semantic graph declaration at this synchronization point.",
             "state": "explicit_nonparticipant"
@@ -454,11 +480,17 @@
           "id": "mncs-crypto",
           "lifecycle": "incubating",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-crypto",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Crypto",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Established cryptographic primitives, published vectors, constant-time patterns, memory handling, and compiler/backend pressure for MNCS.",
           "repository": "https://github.com/epi13/mncs-crypto",
@@ -474,11 +506,17 @@
           "id": "mncs-data",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-data",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Data",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Schemas, tables, columns, missing values, Unicode, evolving data, streaming pipelines, and structured interchange pressure.",
           "repository": "https://github.com/epi13/mncs-data",
@@ -495,11 +533,17 @@
           "id": "mncs-debug",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-debug",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 10,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Debug",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "Consumes execution observations and test-result evidence for native diagnosis.",
             "state": "participant"
@@ -522,7 +566,7 @@
           "manifest": {
             "checkout": "mncs-doc",
             "origin": "repository:.mncs/project.json",
-            "reason": "observed",
+            "reason": "repository-owned manifest",
             "revision": 4,
             "status": "present"
           },
@@ -550,8 +594,8 @@
           "manifest": {
             "checkout": "mncs-doctor",
             "origin": "repository:.mncs/project.json",
-            "reason": "observed",
-            "revision": 6,
+            "reason": "repository-owned manifest",
+            "revision": 10,
             "status": "present"
           },
           "maturity": "unknown",
@@ -578,11 +622,17 @@
           "id": "mncs-engine",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-engine",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Engine",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "2D/3D graphics, simulation, rendering, and heterogeneous compute pressure workloads across CPU, WASM, and accelerators.",
           "repository": "https://github.com/epi13/mncs-engine",
@@ -601,11 +651,17 @@
           "id": "mncs-environment",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-environment",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 12,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Environment",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Session composition, authority projection, and campaign lifecycle orchestration for MNCS agent workspaces.",
           "repository": "https://github.com/epi13/mncs-environment",
@@ -619,11 +675,17 @@
           "id": "mncs-fabric",
           "lifecycle": "active",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-fabric",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 3,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Fabric",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "The execution substrate has no repository-owned semantic graph declaration at this synchronization point.",
             "state": "explicit_nonparticipant"
@@ -644,11 +706,17 @@
           "id": "mncs-fem",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-fem",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 1,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS FEM",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Meshes, topology, fields, element assembly, material models, sparse solvers, and scientific verification pressure.",
           "repository": "https://github.com/epi13/mncs-fem",
@@ -666,11 +734,17 @@
           "id": "mncs-fluid",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-fluid",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 1,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Fluid",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Fields, meshes, PDE discretization, stencil computation, iterative solvers, parallel reductions, and heterogeneous CFD workloads.",
           "repository": "https://github.com/epi13/mncs-fluid",
@@ -690,8 +764,8 @@
           "manifest": {
             "checkout": "mncs-forge",
             "origin": "repository:.mncs/project.json",
-            "reason": "observed",
-            "revision": 11,
+            "reason": "repository-owned manifest",
+            "revision": 18,
             "status": "present"
           },
           "maturity": "unknown",
@@ -716,11 +790,17 @@
           "id": "mncs-geometry",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-geometry",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Geometry",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Geometric primitives, robust predicates, intersections, topology, spatial data structures, and coordinate systems.",
           "repository": "https://github.com/epi13/mncs-geometry",
@@ -738,11 +818,17 @@
           "id": "mncs-harness",
           "lifecycle": "active",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-harness",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 4,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Harness",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "The harness has no repository-owned semantic graph declaration at this synchronization point.",
             "state": "explicit_nonparticipant"
@@ -761,11 +847,17 @@
           "id": "mncs-index",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-index",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Index",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "Publishes the repository-owned derived-index contract over Store state.",
             "state": "participant"
@@ -784,11 +876,17 @@
           "id": "mncs-ingest",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-ingest",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 3,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Ingest",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "Publishes the repository-owned typed handoff contract for provenance-preserving normalization.",
             "state": "participant"
@@ -808,11 +906,17 @@
           "id": "mncs-lab",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-lab",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Lab",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "REPL, JIT, persistent compiler sessions, incremental compilation, proof-aware execution, and interactive language pressure.",
           "repository": "https://github.com/epi13/mncs-lab",
@@ -829,7 +933,7 @@
           "manifest": {
             "checkout": "mncs-language",
             "origin": "repository:.mncs/project.json",
-            "reason": "observed",
+            "reason": "repository-owned manifest",
             "revision": 5,
             "status": "present"
           },
@@ -856,11 +960,17 @@
           "id": "mncs-language-service",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-language-service",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 7,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Language Service",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "No repository-owned semantic graph declaration is published at this synchronization point.",
             "state": "explicit_nonparticipant"
@@ -901,11 +1011,17 @@
           "id": "mncs-lineage",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-lineage",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 1,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Lineage",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "The lineage repository has no repository-owned semantic graph declaration at this synchronization point.",
             "state": "explicit_nonparticipant"
@@ -925,11 +1041,17 @@
           "id": "mncs-math",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-math",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Math",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Exact and numerical scientific mathematics, linear algebra, tensors, intervals, autodiff, statistics, and numerical methods.",
           "repository": "https://github.com/epi13/mncs-math",
@@ -946,11 +1068,17 @@
           "id": "mncs-media",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-media",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 1,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Media",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Image, audio, video, timing, metadata, binary I/O, streaming, and codec-boundary pressure workloads.",
           "repository": "https://github.com/epi13/mncs-media",
@@ -968,11 +1096,17 @@
           "id": "mncs-memory",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-memory",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Memory",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Immutable observations, claims, contradiction and supersession state, retrieval, escalation, and compact answer capsules.",
           "repository": "https://github.com/epi13/mncs-memory",
@@ -1009,11 +1143,17 @@
           "id": "mncs-numerics",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-numerics",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Numerics",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Reusable numerical primitives, reductions, guarded kernels, and algorithms written in MNCS while pressuring the language.",
           "repository": "https://github.com/epi13/mncs-numerics",
@@ -1030,15 +1170,41 @@
           "id": "mncs-physics",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-physics",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Physics",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Quantities, dimensions, units, constants, mechanics, rigid-body foundations, and scientific physical models.",
           "repository": "https://github.com/epi13/mncs-physics",
           "role": "physical-models"
+        },
+        {
+          "authority_class": "platform-capability-contract-authority",
+          "authority_reason": "declared",
+          "category": "runtime",
+          "dependencies": [
+            "mncs"
+          ],
+          "id": "mncs-platform",
+          "lifecycle": "experimental",
+          "lifecycle_reason": "declared",
+          "manifest": null,
+          "maturity": "unknown",
+          "maturity_reason": "no maturity declared",
+          "name": "MNCS Platform",
+          "observed_in_workspace": false,
+          "participation": null,
+          "purpose": "Defines platform abstraction and capability translation contracts for MNCS. The current repository is an architecture and documentation foundation; it does not yet provide a production provider implementation.",
+          "repository": "https://github.com/epi13/mncs-platform",
+          "role": "platform-abstraction-contracts"
         },
         {
           "authority_class": "empirical-research",
@@ -1050,11 +1216,17 @@
           "id": "mncs-reference-studies",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-reference-studies",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 1,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Reference Studies",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "The reference-studies repository has no repository-owned semantic graph declaration at this synchronization point.",
             "state": "explicit_nonparticipant"
@@ -1073,11 +1245,17 @@
           "id": "mncs-rights-provenance",
           "lifecycle": "incubating",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-rights-provenance",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 17,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Rights & Provenance",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "The rights and provenance repository has no repository-owned semantic graph declaration at this synchronization point.",
             "state": "explicit_nonparticipant"
@@ -1096,11 +1274,17 @@
           "id": "mncs-service",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-service",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 3,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Service",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "Publishes the repository-owned resident query contract over Store and Index.",
             "state": "participant"
@@ -1120,11 +1304,17 @@
           "id": "mncs-signal",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-signal",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 1,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Signal",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Sampled signals, timebases, complex arithmetic, FFT/IFFT, streaming, latency, and deterministic signal workloads.",
           "repository": "https://github.com/epi13/mncs-signal",
@@ -1140,11 +1330,17 @@
           "id": "mncs-stdlib",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-stdlib",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Standard Library",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Canonical reusable MNCS facilities, written in MNCS itself and distributed as content-addressed modules.",
           "repository": "https://github.com/epi13/mncs-stdlib",
@@ -1163,7 +1359,7 @@
           "manifest": {
             "checkout": "mncs-store",
             "origin": "repository:.mncs/project.json",
-            "reason": "observed",
+            "reason": "repository-owned manifest",
             "revision": 15,
             "status": "present"
           },
@@ -1190,11 +1386,17 @@
           "id": "mncs-system-monitor",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-system-monitor",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 4,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS System Monitor",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Bounded OS observation, process/resource relationships, interval-qualified metrics, and human/machine projections.",
           "repository": "https://github.com/epi13/mncs-system-monitor",
@@ -1213,8 +1415,8 @@
           "manifest": {
             "checkout": "mncs-test",
             "origin": "repository:.mncs/project.json",
-            "reason": "observed",
-            "revision": 10,
+            "reason": "repository-owned manifest",
+            "revision": 12,
             "status": "present"
           },
           "maturity": "unknown",
@@ -1239,11 +1441,17 @@
           "id": "mncs-tui",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-tui",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 1,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS TUI",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "The TUI repository has no repository-owned semantic graph declaration at this synchronization point.",
             "state": "explicit_nonparticipant"
@@ -1262,11 +1470,17 @@
           "id": "mncs-ui",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-ui",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS UI",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Declarative components, layout, reactive state, events, accessibility, animation, and native rendering pressure.",
           "repository": "https://github.com/epi13/mncs-ui",
@@ -1280,11 +1494,17 @@
           "id": "mncs-validator-rs",
           "lifecycle": "active",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-validator-rs",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Rust Validator",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "The independent validator has no repository-owned semantic graph declaration at this synchronization point.",
             "state": "explicit_nonparticipant"
@@ -1301,11 +1521,17 @@
           "id": "mncs-vm",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-vm",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 5,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS VM",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Canonical machine-native virtual machine and execution runtime for MNCS bytecode: deterministic core execution preserving explicit contracts, effects, capabilities, bounds, identity, and evidence.",
           "repository": "https://github.com/epi13/mncs-vm",
@@ -1322,11 +1548,17 @@
           "id": "mncs-web",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-web",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 2,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Web",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Typed HTTP and web-service structures, incremental protocol parsing, effects, and application-level web pressure workloads.",
           "repository": "https://github.com/epi13/mncs-web",
@@ -1368,11 +1600,17 @@
           "id": "ravel",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "RAVEL",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 5,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "RAVEL",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": {
             "reason": "Publishes verification plans and consumes compiler semantic impact.",
             "state": "participant"
@@ -2772,10 +3010,10 @@
       "atlas_registry": {
         "capability_count": 39,
         "decision_count": 12,
-        "edge_count": 396,
-        "project_count": 52,
-        "registry_hash": "9db7f03f1bb200a0ea72dc1b039dc147088d78f060f4fb0987aaccf69dfd11ea",
-        "registry_revision": "9db7f03f1bb200a0",
+        "edge_count": 397,
+        "project_count": 53,
+        "registry_hash": "9c7c4030d9446a1d83010a6a6b0aac09cc3272dc9e16d08a0b8264505b540ac6",
+        "registry_revision": "9c7c4030d9446a1d",
         "status": "present"
       },
       "commons_complete": true,
@@ -2963,87 +3201,87 @@
       ]
     },
     "schema_version": "mncs-atlas.dashboard-projection/v1",
-    "semantic_hash": "sha256:4d0abd037ef7867113894c283da2106b66bb5eb85c63e0c539cb0256cf2d6b04",
+    "semantic_hash": "sha256:1b12829ff686c33191d13b3e2eef8f743e443688331e43e074c0c7ea99b5b246",
     "sources": [
       {
-        "content_sha256": "9b5e1f2aec8e40298302015791aafc49f3d87fbe9a7fb791d72a8cfa542539ec",
+        "content_sha256": "18af960409a1bfb754e590c78bda607eee6e3ae6413f00e56cf56321daa77793",
         "id": "atlas-catalog",
         "path": "mncs-atlas/registry/project-catalog.json",
         "reason": "readable",
         "status": "present"
       },
       {
-        "content_sha256": "43149cf4a53d967b6b7c677a6f7483c3c51dad5b0401ab15710c0216da589893",
+        "content_sha256": "a1161fd1023306e2018b497164f594eadeb4d6786ad62c4a389da60067e38e65",
         "id": "atlas-compiled",
         "path": "mncs-atlas/registry/compiled.json",
         "reason": "readable",
         "status": "present"
       },
       {
-        "content_sha256": "394ec6a9207549fa916b5dd0ac0b361bad11540f427c731f46108d08c5045eef",
+        "content_sha256": "773441e1e76f9e8c96d123b9e1f4f168ec8f7b9cf4a141f489390a7718d4b309",
         "id": "workspace-manifests",
         "path": "workspace/*/.mncs/project.json",
-        "reason": "10 manifests observed",
+        "reason": "50 manifests discovered",
         "status": "present"
       },
       {
-        "content_sha256": "d314d75e5789fb5a5886a5268447aee51f62a0ccba74ce06ec8b8616bcacdb5b",
+        "content_sha256": "a580afda675f21a0e07f49f23b445ec44d882991b86addc5f6145419a6bcfbcb",
         "id": "commons-participation",
         "path": "MNCS-Commons/family/participation-v1.json",
         "reason": "readable",
         "status": "present"
       },
       {
-        "content_sha256": "efd5c5673ad9a48afebf504c30594ecaaed73edf6146433802a26e03dc99115a",
+        "content_sha256": "cd9a74a32209331dbfb755b56b0f7fbf362f746e21affc843c8b3968995ad766",
         "id": "commons-architecture",
         "path": "MNCS-Commons/family/architecture-model-v1.json",
         "reason": "readable",
         "status": "present"
       },
       {
-        "content_sha256": "19d74853cdd39881023838c2989674a2f9c2af5cd1f011385b14f0f493d14dda",
+        "content_sha256": "456ca896c15818f45f5bf68df9d19343ad7557be5fe244312336e23b604756b6",
         "id": "commons-edges",
         "path": "MNCS-Commons/family/semantic-edges-v1.json",
         "reason": "readable",
         "status": "present"
       },
       {
-        "content_sha256": "493b57aa3700eb7b6af3f28888e97ae369beb854a16807e090dd2ba4c0a4ab85",
+        "content_sha256": "eadb978d264e028c31f3ecdfcbc24ac000c2f6ee05468862401fd912647f8049",
         "id": "commons-deltas",
         "path": "MNCS-Commons/family/architecture-delta-history-v1.json",
         "reason": "readable",
         "status": "present"
       },
       {
-        "content_sha256": "888511c09fe214516f0005835e88817f42dfc3d23d6ab7aa5b01e7c92aec474e",
+        "content_sha256": "0cffe5e23a9b8ea1a3b6aaed59f0d99ba14005adbe72345520139a998b256462",
         "id": "commons-verification",
         "path": "MNCS-Commons/family-verification-checks-v1.json",
         "reason": "readable",
         "status": "present"
       },
       {
-        "content_sha256": "c3dc0d381ee999fba8ab2457440daf4cfa7f9614961ec3f6329e565b5ddbe6fc",
+        "content_sha256": "353ec9b58c72328e4ae9b36678fb07cdb3cc65c48e0790f274e1278d794bd579",
         "id": "commons-native-status",
         "path": "MNCS-Commons/native-userland-status.json",
         "reason": "readable",
         "status": "present"
       },
       {
-        "content_sha256": "fc10d6eefad87400ae2622fd8eff52d87cafb31351b8b77bd95491e6f7ab6b82",
+        "content_sha256": "de93b336614dc666d7b34fce60dcacf0fe732c2c8b6a59cd536997e200fd90ae",
         "id": "commons-pressures",
         "path": "MNCS-Commons/pressures/records",
         "reason": "198 records",
         "status": "present"
       },
       {
-        "content_sha256": "7a8481316bdb6ffbe5bace91db168cbcd9e821a0e5639411b8c70c9df6c3bfbe",
+        "content_sha256": "6c1fa03b653ac392863c30014d16f0e8fbf77cb3043cb546e06a1c9dc21a766a",
         "id": "store-verification",
         "path": "mncs-store/family-verification-checks-v1.json",
         "reason": "readable",
         "status": "present"
       },
       {
-        "content_sha256": "8a91ab0ca7f56946d58e0a87db2fbcb0a6e479b432f9580a46ab0796d1d758af",
+        "content_sha256": "cbbee9d9cf9b90527d741efcd657ab7367e398928e20e04088151d9b83a840a9",
         "id": "store-native-status",
         "path": "mncs-store/native-userland-status.json",
         "reason": "readable",
@@ -3134,5 +3372,5 @@
       "declared_count": 7
     }
   },
-  "semantic_hash": "sha256:4d0abd037ef7867113894c283da2106b66bb5eb85c63e0c539cb0256cf2d6b04"
+  "semantic_hash": "sha256:1b12829ff686c33191d13b3e2eef8f743e443688331e43e074c0c7ea99b5b246"
 }

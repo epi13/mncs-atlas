@@ -116,6 +116,7 @@ jobs:
               "registry/model.py",
               "registry/__main__.py",
               "scripts/render_registry_page.py",
+              "scripts/sync_registry_site.py",
               "scripts/sync_admission.py",
               "scripts/mncs-project-check.py",
               "scripts/check_journal.py",

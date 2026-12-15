@@ -24,6 +24,16 @@ class FinalizerWorkflowTests(unittest.TestCase):
         self.assertIn('exit 1;', workflow)
         self.assertIn("steps.app-token.outputs.app-slug", workflow)
 
+    def test_producer_uses_catalog_derived_read_token_and_atlas_writer_token(self) -> None:
+        workflow = (ROOT / ".github/workflows/journal-maintainer.yml").read_text(encoding="utf-8")
+        self.assertIn("load_family_projects", workflow)
+        self.assertIn("id: family-read-token", workflow)
+        self.assertIn("permission-contents: read", workflow)
+        self.assertIn("permission-pull-requests: read", workflow)
+        self.assertIn("MNCS_JOURNAL_READ_TOKEN:", workflow)
+        self.assertIn("MNCS_JOURNAL_APP_TOKEN:", workflow)
+        self.assertIn("MNCS_JOURNAL_READ_TOKEN is required", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

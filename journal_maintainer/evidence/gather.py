@@ -28,7 +28,7 @@ def gather_evidence(
     projects = load_family_projects(config)
     client = github_client
     if client is None and (config.github_token or config.github_api):
-        client = GitHubClient(config.github_token, api=config.github_api, user_agent=config.user_agent)
+        client = GitHubClient(config.github_read_token, api=config.github_api, user_agent=config.user_agent)
 
     sources = [
         gather_github(client, projects, interval),
@@ -50,8 +50,9 @@ def gather_evidence(
     for source in sources:
         items.extend(source.items)
         if source.source_class == SourceClass.OWNING_REPOSITORY:
-            repositories.extend(sorted({item.repository for item in source.items if item.repository}))
-    return sources, items, repositories
+            repositories.extend(source.repository_statuses)
+            repositories.extend(item.repository for item in source.items if item.repository)
+    return sources, items, sorted(set(repositories))
 
 
 def _from_fixture(path: Path, interval: CoveredInterval) -> tuple[list[EvidenceSourceResult], list[EvidenceItem], list[str]]:
@@ -78,15 +79,14 @@ def _from_fixture(path: Path, interval: CoveredInterval) -> tuple[list[EvidenceS
     for raw in raw_sources:
         source_class = SourceClass(raw.get("source_class"))
         status = SourceStatus(raw.get("status") or "available")
+        repository_statuses = {
+            name: SourceStatus(value)
+            for name, value in (raw.get("repository_statuses") or {}).items()
+        }
         if bundle_mode:
             source_items = grouped.get(str(source_class.value), [])
-            repository_statuses = {
-                name: SourceStatus(value)
-                for name, value in (raw.get("repository_statuses") or {}).items()
-            }
         else:
             source_items = [_item_from_dict(item, source_class) for item in raw.get("items") or []]
-            repository_statuses = {}
         sources.append(
             EvidenceSourceResult(
                 source_class=source_class,
@@ -99,7 +99,15 @@ def _from_fixture(path: Path, interval: CoveredInterval) -> tuple[list[EvidenceS
             )
         )
         items.extend(source_items)
-    repositories = sorted({item.repository for item in items if item.repository})
+    repositories = sorted(
+        {item.repository for item in items if item.repository}
+        | {
+            name
+            for source in sources
+            if source.source_class == SourceClass.OWNING_REPOSITORY
+            for name in source.repository_statuses
+        }
+    )
     return sources, items, repositories
 
 

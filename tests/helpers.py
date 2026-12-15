@@ -90,6 +90,7 @@ def make_atlas_tree(tmp: Path, *, with_opening_journal: bool = True) -> Path:
     """
 
     shutil.copytree(ROOT / "site", tmp / "site")
+    shutil.copytree(ROOT / "registry", tmp / "registry")
     # Drop whatever journal history the live checkout currently has.
     for directory in (tmp / "site" / "journal", ROOT / "journal"):
         pass

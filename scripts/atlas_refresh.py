@@ -38,7 +38,9 @@ LOG_PATH = STATE_DIR / "refresh.log"
 # Files the controller may regenerate.  Anything else dirty refuses the run.
 GENERATED = (
     "registry/compiled.json",
+    "site/registry.json",
     "site/registry.html",
+    "registry.json",
     "registry.html",
     "site/dashboard.html",
     "dashboard.html",
@@ -97,6 +99,17 @@ def cmd_check() -> int:
         return 2
     previous = head_dashboard_hash()
     changed = previous != payload["semantic_hash"]
+    from registry.model import build_registry
+
+    expected_registry = build_registry(output=None)
+    stale_registry = []
+    for relative in ("registry/compiled.json", "site/registry.json"):
+        try:
+            current_registry = json.loads((ROOT / relative).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            current_registry = None
+        if current_registry != expected_registry:
+            stale_registry.append(relative)
     print(
         json.dumps(
             {
@@ -105,6 +118,7 @@ def cmd_check() -> int:
                 "committed_hash": previous,
                 "would_change": changed,
                 "freshness": payload["freshness"],
+                "stale_registry_artifacts": stale_registry,
             },
             indent=2,
             sort_keys=True,
@@ -113,6 +127,9 @@ def cmd_check() -> int:
     site_check = run(sys.executable, "scripts/check_site.py", check=False)
     if site_check.returncode != 0:
         print(site_check.stdout, file=sys.stderr)
+        return 2
+    if stale_registry:
+        print("check: registry artifact projection is stale: " + ", ".join(stale_registry), file=sys.stderr)
         return 2
     print("check: site checks passed")
     return 0
@@ -128,6 +145,7 @@ def cmd_refresh(publish: bool) -> int:
 
     steps = [
         (sys.executable, "-m", "registry", "build"),
+        (sys.executable, "scripts/sync_registry_site.py"),
         (sys.executable, "-m", "projector", "project"),
         (sys.executable, "scripts/render_registry_page.py"),
         (sys.executable, "scripts/sync_pages_root.py"),

@@ -75,6 +75,42 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Derive family read scope from Atlas registries
+        id: repository-scope
+        run: |
+          python - <<'PY'
+          import os
+          from journal_maintainer.config import load_config, load_family_projects
+
+          projects = load_family_projects(load_config(allow_gh_cli_token=False))
+          repositories = sorted(
+              {project.repo for project in projects if project.owner == "epi13" and project.repo}
+          )
+          if not repositories:
+              raise SystemExit("Atlas registries produced an empty family read scope")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("repositories<<MNCS_REPOSITORIES\n")
+              output.write("\n".join(repositories) + "\n")
+              output.write("MNCS_REPOSITORIES\n")
+          print(f"Derived read scope for {len(repositories)} registered repositories.")
+          PY
+
+      - name: Mint read-only family evidence token
+        id: family-read-token
+        env:
+          MNCS_JOURNAL_APP_ID: ${{ secrets.MNCS_JOURNAL_APP_ID }}
+          MNCS_JOURNAL_APP_PRIVATE_KEY: ${{ secrets.MNCS_JOURNAL_APP_PRIVATE_KEY }}
+        if: env.MNCS_JOURNAL_APP_ID != '' && env.MNCS_JOURNAL_APP_PRIVATE_KEY != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.0.0
+        with:
+          app-id: ${{ env.MNCS_JOURNAL_APP_ID }}
+          private-key: ${{ env.MNCS_JOURNAL_APP_PRIVATE_KEY }}
+          owner: epi13
+          repositories: ${{ steps.repository-scope.outputs.repositories }}
+          permission-contents: read
+          permission-issues: read
+          permission-pull-requests: read
+
       - name: Determine invocation
         id: mode
         env:
@@ -108,10 +144,12 @@ jobs:
         env:
           MNCS_JOURNAL_APP_TOKEN: ${{ steps.app-token.outputs.token || secrets.MNCS_JOURNAL_APP_TOKEN }}
           MNCS_JOURNAL_APP_SLUG: ${{ steps.app-token.outputs.app-slug || vars.MNCS_JOURNAL_APP_SLUG }}
+          MNCS_JOURNAL_READ_TOKEN: ${{ steps.family-read-token.outputs.token || secrets.MNCS_JOURNAL_READ_TOKEN }}
           MNCS_COMMONS_URL: ${{ secrets.MNCS_COMMONS_URL }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "schedule" ] || [ "${{ inputs.dry_run }}" = "false" ]; then
             test -n "$MNCS_JOURNAL_APP_TOKEN" || { echo "MNCS_JOURNAL_APP_TOKEN is required for unattended PR creation"; exit 1; }
+            test -n "$MNCS_JOURNAL_READ_TOKEN" || { echo "MNCS_JOURNAL_READ_TOKEN is required for complete family evidence collection"; exit 1; }
           fi
           python -m journal_maintainer ${{ steps.mode.outputs.args }} --synthesizer ${{ steps.mode.outputs.synthesizer }} ${{ steps.mode.outputs.draft_arg }} ${{ steps.mode.outputs.retry }}
 

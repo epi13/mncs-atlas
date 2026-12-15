@@ -95,7 +95,10 @@ class SafetyIntegrationTests(unittest.TestCase):
         self.assertTrue(any("head SHA" in reason for reason in result.reasons))
 
     def test_editor_draft_requires_real_editor_and_bundle(self) -> None:
-        interval = CoveredInterval(datetime(2026, 8, 21, tzinfo=timezone.utc), datetime(2026, 8, 21, 23, 59, tzinfo=timezone.utc))
+        interval = CoveredInterval(
+            datetime(2026, 8, 21, tzinfo=timezone.utc),
+            datetime(2026, 8, 21, 23, 59, tzinfo=timezone.utc),
+        )
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "draft.json"
             path.write_text(json.dumps({"title": "fake", "sections": []}), encoding="utf-8")
@@ -125,6 +128,33 @@ class SafetyIntegrationTests(unittest.TestCase):
         partial = gather_github(Partial(), [project], interval)
         self.assertEqual(partial.status.value, "partial")
         self.assertEqual(partial.repository_statuses["o/r"].value, "partial")
+
+    def test_pull_file_retrieval_failure_downgrades_repository_completeness(self) -> None:
+        interval = CoveredInterval(datetime(2026, 8, 21, tzinfo=timezone.utc), datetime(2026, 8, 21, 23, 59, tzinfo=timezone.utc))
+        project = FamilyProject("p", "p", "https://github.com/o/r", "o", "r", "role")
+
+        class FileFailure:
+            def list_pulls(self, *_args, **_kwargs):
+                return [{
+                    "number": 3,
+                    "title": "Implement a substantive feature",
+                    "body": "bounded implementation",
+                    "state": "closed",
+                    "merged_at": "2026-08-21T12:00:00Z",
+                    "html_url": "https://github.com/o/r/pull/3",
+                    "labels": [],
+                }]
+
+            def list_issues(self, *_args, **_kwargs): return []
+            def list_commits(self, *_args, **_kwargs): return []
+            def list_releases(self, *_args, **_kwargs): return []
+            def pull_file_details(self, *_args, **_kwargs):
+                raise HttpError("HTTP_ERROR", "HTTP 403", status=403)
+
+        result = gather_github(FileFailure(), [project], interval)
+        self.assertEqual(result.status.value, "partial")
+        self.assertEqual(result.repository_statuses["o/r"].value, "partial")
+        self.assertIn("pull files", result.detail or "")
 
     def test_requested_changes_and_hold_block_current_head(self) -> None:
         class Client:
@@ -247,6 +277,21 @@ class SafetyIntegrationTests(unittest.TestCase):
         records = client.list_commits("o", "r", since=interval.start, until=interval.end)
         self.assertEqual(len(records), 101)
         self.assertEqual(seen_pages, ["1", "2"])
+
+    def test_github_pagination_cap_fails_closed(self) -> None:
+        client = GitHubClient(
+            "token",
+            fetcher=lambda *_args, **_kwargs: [{"id": i} for i in range(50)],
+        )
+        with self.assertRaises(HttpError) as raised:
+            client.list_pulls("o", "r")
+        self.assertEqual(raised.exception.code, "PAGINATION_LIMIT")
+
+    def test_github_paged_response_shape_must_be_a_list_of_objects(self) -> None:
+        client = GitHubClient("token", fetcher=lambda *_args, **_kwargs: {"message": "rate limited"})
+        with self.assertRaises(HttpError) as raised:
+            client.list_pulls("o", "r")
+        self.assertEqual(raised.exception.code, "INVALID_RESPONSE")
 
     def test_auto_merge_requires_github_confirmation(self) -> None:
         client = GitHubClient("token")
