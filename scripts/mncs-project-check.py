@@ -43,6 +43,21 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def failure_detail(name: str, completed: subprocess.CompletedProcess[str]) -> str:
+    lines = (completed.stdout + completed.stderr).strip().splitlines()
+    detail = lines[-1] if lines else f"exit {completed.returncode}"
+    if name == "unit suite":
+        failed_tests = [line.split(":", 1)[1].strip() for line in lines if line.startswith(("FAIL:", "ERROR:"))]
+        assertions = [line.split("AssertionError:", 1)[1].strip() for line in lines if "AssertionError:" in line]
+        parts = [detail]
+        if failed_tests:
+            parts.append("tests: " + ", ".join(failed_tests[:8]))
+        if assertions:
+            parts.append("assertions: " + "; ".join(assertions[:8]))
+        detail = "; ".join(parts)
+    return f"{name}: {detail}"
+
+
 def main() -> int:
     args = parse_args()
     result_path = Path(args.output)
@@ -60,9 +75,7 @@ def main() -> int:
             failures.append(f"{name}: could not execute ({error})")
         else:
             if completed.returncode != 0:
-                tail = (completed.stdout + completed.stderr).strip().splitlines()
-                detail = tail[-1] if tail else f"exit {completed.returncode}"
-                failures.append(f"{name}: {detail}")
+                failures.append(failure_detail(name, completed))
 
     verdict = "PASS" if not failures else "FAIL"
     summary = (

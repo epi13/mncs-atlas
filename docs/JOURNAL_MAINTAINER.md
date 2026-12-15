@@ -282,7 +282,7 @@ Production readiness is a deployment/configuration state, not something unit tes
 - Prefer MNCS Control MCP for bounded workspace operations and local Atlas validation.
 - Automatically produce a PR but do not require automatic merge yet.
 
-**Current status:** `.github/workflows/journal-maintainer.yml` invokes the CLI weekly in PR-only mode. Dispatch defaults to dry-run. A separate finalizer re-evaluates open maintainer PRs after Atlas CI. Missing GitHub App configuration fails closed.
+**Current status:** `.github/workflows/journal-maintainer.yml` invokes the CLI weekly in PR-only mode. Dispatch defaults to dry-run. A separate finalizer re-evaluates exact PR heads after successful Atlas CI and family verification. Writer/finalizer and read-only family evidence use separate GitHub Apps; missing credentials or required-check policy fails closed.
 
 ### Phase 3 — Guarded auto-merge
 
@@ -291,7 +291,7 @@ Production readiness is a deployment/configuration state, not something unit tes
 - Enable GitHub auto-merge for qualifying journal-only PRs.
 - Leave any ambiguous, failed, conflicted, or expanded PR open.
 
-**Current status:** the path/history gate is enforced against an explicit trusted base and exact head in CI and publication. PR creation and final promotion are separate. Guarded-auto remains unavailable until the narrowly scoped GitHub App token, branch protection/required checks, and repository auto-merge setting are configured by an operator.
+**Current status:** the path/history gate is enforced against an explicit trusted base and exact head in CI and publication. PR creation and final promotion are separate. The finalizer evaluates only the latest attempt for each protected required context; optional skipped checks do not block promotion. Guarded-auto remains unavailable until the Atlas-only writer/finalizer App, read-only family evidence App, branch protection with required checks, and repository auto-merge setting are configured and independently verified.
 
 ### Phase 4 — Stronger machine-native provenance
 

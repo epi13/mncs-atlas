@@ -306,6 +306,61 @@ class SafetyIntegrationTests(unittest.TestCase):
         result = evaluate_github_promotion(Client(), Config(), pull, path_check=PathCheckResult(True, [], [], []), validation_ok=True, ambiguity=False)
         self.assertTrue(result.eligible, result.reasons)
 
+    def test_optional_skipped_check_and_superseded_attempt_do_not_block_required_success(self) -> None:
+        required_context = "site-integrity"
+
+        class Client:
+            def pull_status(self, *_args, **_kwargs):
+                return {
+                    "number": 1,
+                    "base": {"ref": "main", "sha": "base"},
+                    "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}},
+                    "user": {"login": "maintainer[bot]", "type": "Bot"},
+                    "labels": [{"name": "journal-maintainer"}],
+                    "mergeable_state": "clean",
+                }
+
+            def pull_reviews(self, *_args, **_kwargs): return []
+
+            def check_runs(self, *_args, **_kwargs):
+                return [
+                    {"id": 1, "name": required_context, "status": "completed", "conclusion": "failure", "created_at": "2026-12-14T10:00:00Z"},
+                    {"id": 2, "name": required_context, "status": "completed", "conclusion": "success", "created_at": "2026-12-14T10:01:00Z"},
+                    {"id": 3, "name": "optional badge publication", "status": "completed", "conclusion": "skipped"},
+                ]
+
+            def combined_status(self, *_args, **_kwargs): return {"state": "pending", "statuses": []}
+            def branch_protection(self, *_args, **_kwargs): return {"required_status_checks": {"contexts": [required_context]}}
+            def repo_settings(self, *_args, **_kwargs): return {"allow_auto_merge": True}
+
+        class Config:
+            owner = "o"; atlas_repo = "r"; base_branch = "main"; github_app_slug = "maintainer"
+
+        pull = {"number": 1, "base": {"sha": "base"}, "head": {"sha": "abc"}}
+        result = evaluate_github_promotion(Client(), Config(), pull, path_check=PathCheckResult(True, [], [], []), validation_ok=True, ambiguity=False)
+        self.assertTrue(result.eligible, result.reasons)
+
+    def test_latest_required_check_failure_blocks_optional_success(self) -> None:
+        class Client:
+            def pull_status(self, *_args, **_kwargs):
+                return {"number": 1, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
+            def pull_reviews(self, *_args, **_kwargs): return []
+            def check_runs(self, *_args, **_kwargs): return [
+                {"id": 1, "name": "required-ci", "status": "completed", "conclusion": "failure"},
+                {"id": 2, "name": "optional-check", "status": "completed", "conclusion": "success"},
+            ]
+            def combined_status(self, *_args, **_kwargs): return {"state": "success", "statuses": []}
+            def branch_protection(self, *_args, **_kwargs): return {"required_status_checks": {"contexts": ["required-ci"]}}
+            def repo_settings(self, *_args, **_kwargs): return {"allow_auto_merge": True}
+
+        class Config:
+            owner = "o"; atlas_repo = "r"; base_branch = "main"; github_app_slug = "maintainer"
+
+        pull = {"number": 1, "base": {"sha": "base"}, "head": {"sha": "abc"}}
+        result = evaluate_github_promotion(Client(), Config(), pull, path_check=PathCheckResult(True, [], [], []), validation_ok=True, ambiguity=False)
+        self.assertFalse(result.eligible)
+        self.assertTrue(any("required contexts are not successful" in reason for reason in result.reasons))
+
     def test_legacy_status_only_required_context_is_supported(self) -> None:
         class Client:
             def pull_status(self, *_args, **_kwargs):
