@@ -85,9 +85,13 @@ The finalizer evaluates only those exact required contexts on the exact head
 SHA, using the latest attempt for each context. Optional checks that are
 skipped do not block promotion; a missing, pending, failed, or unreadable
 required context does. A workflow-run trigger is acted on only when the
-upstream workflow succeeded for a pull-request event. The independent
-`workflow_dispatch` path can re-evaluate open journal PRs after a transient
-finalizer failure.
+event is a pull-request run for a `journal/maintainer/` branch. Failed and
+still-pending required checks are evaluated and recorded as ineligible rather
+than skipped when App credentials are available; completion of the other
+workflow triggers another exact-head evaluation. Missing credentials fail
+closed, and the independent `workflow_dispatch` path can re-evaluate open
+journal PRs after configuration, a missed trigger, or a transient finalizer
+failure.
 
 Prefer repository secrets `MNCS_JOURNAL_APP_ID` and
 `MNCS_JOURNAL_APP_PRIVATE_KEY` for the writer/finalizer App and
@@ -171,8 +175,11 @@ Atlas does not open sibling stores or import Control/Fabric/Forge internals.
 The producer creates/updates a PR and records the current covered interval,
 source classes, evidence gaps, bundle identity, editor path, and current head
 SHA. It does not treat local validation as independent CI. The finalizer runs
-from trusted `workflow_run` events after both Atlas CI and `mncs-family`, or
-from explicit `workflow_dispatch` recovery. It does not use
+from trusted `workflow_run` events after each completion of Atlas CI and
+`mncs-family`, whether that workflow succeeded or failed, or from explicit
+`workflow_dispatch` recovery. When App credentials are available, a required
+check that is still pending or has failed is recorded as ineligible; a later
+completion event re-evaluates the same exact PR head. It does not use
 `pull_request_target`: public repositories can block that event before a job
 starts. A CI-triggered run selects only open maintainer PRs whose current head
 SHA matches the triggering workflow's exact SHA. It fetches the current PR

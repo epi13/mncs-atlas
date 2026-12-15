@@ -40,8 +40,16 @@ class WorkflowPublicationTests(unittest.TestCase):
 
     def test_finalizer_ignores_non_journal_workflow_runs(self) -> None:
         workflow = (ROOT / ".github/workflows/journal-maintainer-finalizer.yml").read_text(encoding="utf-8")
-        self.assertIn("github.event.workflow_run.conclusion == 'success'", workflow)
+        self.assertIn("github.event.workflow_run.event == 'pull_request'", workflow)
         self.assertIn("startsWith(github.event.workflow_run.head_branch, 'journal/maintainer/')", workflow)
+
+    def test_failed_journal_ci_still_gets_an_explicit_finalizer_decision(self) -> None:
+        workflow = (ROOT / ".github/workflows/journal-maintainer-finalizer.yml").read_text(encoding="utf-8")
+        guard = workflow.split("  finalize:\n    if:", 1)[1].split("\n    runs-on:", 1)[0]
+        self.assertNotIn("workflow_run.conclusion", guard)
+        self.assertIn('python -m journal_maintainer finalize --pr-number "$number" --expected-head-sha "$exact_sha" --json', workflow)
+        self.assertIn('if [ "$status" -eq 3 ]; then', workflow)
+        self.assertIn("was evaluated and remains ineligible for automatic promotion", workflow)
 
 
 if __name__ == "__main__":
