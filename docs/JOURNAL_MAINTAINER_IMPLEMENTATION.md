@@ -202,10 +202,8 @@ journal package tests.
 
 ## Explicit deferred configuration
 
-The GitHub App secrets are not currently configured in the repository. An
-operator with access to the existing App must add its ID and private key, grant
-the writer, reader, and finalizer installation permissions, enable required
-Atlas checks and Allow auto-merge, and provide a public experiment export if
-live experiment evidence is desired. Until those states are independently
-visible, production mode is `pr-only` or editor-preview and all promotion
-decisions remain fail-closed.
+Deployment requires the GitHub App ID and private key, writer, reader, and
+finalizer installation permissions, required Atlas checks, and Allow
+auto-merge. A public experiment export is needed if live experiment evidence
+is desired. Until those states are independently visible, production mode is
+`pr-only` or editor-preview and all promotion decisions remain fail-closed.
