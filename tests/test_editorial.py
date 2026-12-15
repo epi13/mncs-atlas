@@ -166,6 +166,77 @@ class EditorialTests(unittest.TestCase):
             )
             self.assertFalse(meaningful_development(clusters, items))
 
+    def test_related_medium_signal_compiler_commits_form_a_development(self) -> None:
+        items = [
+            _item_from_dict(
+                evidence_item(
+                    item_id="compiler-prove-unit",
+                    title="VM-hosted compiler proves units",
+                    summary="The compiler proof stage now runs in the VM-hosted pipeline.",
+                    kind="commit",
+                    repository="epi13/mncs-compiler",
+                    signal=4.5,
+                ),
+                SourceClass.OWNING_REPOSITORY,
+            ),
+            _item_from_dict(
+                evidence_item(
+                    item_id="compiler-lower-flow",
+                    title="VM-hosted compiler lowers flow units",
+                    summary="The flow lowering stage now runs in the VM-hosted pipeline.",
+                    kind="commit",
+                    repository="epi13/mncs-compiler",
+                    signal=4.0,
+                ),
+                SourceClass.OWNING_REPOSITORY,
+            ),
+        ]
+
+        clusters = cluster_topics(items, None)
+        selected = [cluster for cluster in clusters if not cluster.omitted]
+
+        self.assertTrue(meaningful_development(clusters, items))
+        self.assertEqual([cluster.topic_id for cluster in selected], ["language-and-compiler"])
+        self.assertIn("VM-hosted compiler proves units", selected[0].summary)
+        self.assertIn("VM-hosted compiler lowers flow units", selected[0].summary)
+
+    def test_single_medium_signal_commit_remains_a_no_op(self) -> None:
+        item = _item_from_dict(
+            evidence_item(
+                item_id="compiler-one-medium-change",
+                title="Compiler adjusts one internal helper",
+                summary="One medium-signal internal change without related evidence.",
+                kind="commit",
+                repository="epi13/mncs-compiler",
+                signal=4.5,
+            ),
+            SourceClass.OWNING_REPOSITORY,
+        )
+
+        clusters = cluster_topics([item], None)
+
+        self.assertFalse(meaningful_development(clusters, [item]))
+        self.assertTrue(clusters)
+        self.assertTrue(clusters[0].omitted)
+
+    def test_replayed_badge_refresh_cannot_revive_as_journal_evidence(self) -> None:
+        item = _item_from_dict(
+            evidence_item(
+                item_id="language-badge-refresh",
+                title="chore: refresh MNCS language badge",
+                summary="Routine badge synchronization.",
+                kind="commit",
+                repository="epi13/mncs-language",
+                signal=6,
+            ),
+            SourceClass.OWNING_REPOSITORY,
+        )
+
+        clusters = cluster_topics([item], None)
+
+        self.assertTrue(item.noise)
+        self.assertFalse(meaningful_development(clusters, [item]))
+
     def test_negative_results_are_preserved(self) -> None:
         item = _item_from_dict(
             evidence_item(

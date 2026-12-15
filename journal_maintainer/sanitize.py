@@ -142,6 +142,11 @@ def is_noise_title(title: str) -> bool:
     )
     if any(marker in lowered for marker in noise_markers):
         return True
+    if re.match(
+        r"^(?:chore|ci|docs)(?:\([^)]*\))?:\s*(?:refresh|sync|update).{0,60}\bbadges?\b",
+        lowered,
+    ):
+        return True
     if re.fullmatch(r"(chore|ci|style|docs):\s*(typo|lint|format).*", lowered):
         return True
     return False

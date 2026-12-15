@@ -157,7 +157,7 @@ def cluster_topics(items: list[EvidenceItem], previous: PreviousPublication | No
         for item in items
         if item.source_class not in {SourceClass.CONVERSATION_HINT, SourceClass.PREVIOUS_JOURNAL}
         and not item.noise
-        and not (item.kind == EvidenceKind.COMMIT and item.signal < 6)
+        and not (item.kind == EvidenceKind.COMMIT and item.signal < 3.5)
         and not item.title.lower().startswith("merge pull request")
     ]
     buckets: dict[str, list[EvidenceItem]] = defaultdict(list)
@@ -214,8 +214,18 @@ def cluster_topics(items: list[EvidenceItem], previous: PreviousPublication | No
                 negative=any(item.negative for item in leftover),
             )
         )
-    # Drop buckets that are only noise-level after scoring.
+    # A single middling commit is too little context to turn into a journal
+    # story. Several related changes can add up to a substantive development,
+    # though, even when no individual commit scores like a merged PR.
     for cluster in clusters:
+        commit_only = bool(cluster.items) and all(item.kind == EvidenceKind.COMMIT for item in cluster.items)
+        commit_evidence = [item for item in cluster.items if item.signal >= 3.5]
+        one_strong_commit = any(item.signal >= 6 for item in commit_evidence)
+        related_commit_cluster = len(commit_evidence) >= 2 and sum(item.signal for item in commit_evidence) >= 8
+        if commit_only and not (one_strong_commit or related_commit_cluster) and not cluster.negative:
+            cluster.omitted = True
+            cluster.omit_reason = "Only one medium-signal commit was available; there was not enough related evidence for a journal story."
+            continue
         if sum(item.signal for item in cluster.items) < 4 and not cluster.negative:
             cluster.omitted = True
             cluster.omit_reason = cluster.omit_reason or "Below editorial threshold; treated as routine activity."
@@ -338,7 +348,8 @@ def _cluster_summary(heading: str, items: list[EvidenceItem]) -> str:
     normalized_detail = lead_detail.lower().rstrip(". ")
     if lead_detail and normalized_detail != normalized_lead and not normalized_detail.startswith(normalized_lead):
         parts.append(lead_detail.rstrip(".") + ".")
-    extras = [_short_label(item) for item in merged[1:3] if item.title != lead.title]
+    supporting = merged[1:3] if merged else [item for item in items if item is not lead][:2]
+    extras = [_short_label(item) for item in supporting if item.title != lead.title]
     if extras:
         parts.append("Related work: " + "; ".join(extras) + ".")
     if negatives:

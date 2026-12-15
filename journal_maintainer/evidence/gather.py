@@ -8,6 +8,7 @@ from pathlib import Path
 from ..config import MaintainerConfig, load_family_projects
 from ..github_client import GitHubClient
 from ..models import CoveredInterval, EvidenceItem, EvidenceSourceResult, SourceClass, SourceStatus, utcnow
+from ..sanitize import is_noise_title
 from .commons import gather_commons
 from .control_context import gather_control_context
 from .conversation import gather_hints
@@ -151,7 +152,10 @@ def _item_from_dict(raw: dict, source_class: SourceClass) -> EvidenceItem:
         labels=list(raw.get("labels") or []),
         files=list(raw.get("files") or []),
         signal=float(raw.get("signal") or 0),
-        noise=bool(raw.get("noise")),
+        # Evidence bundles can be replayed after editorial noise rules have
+        # improved. Preserve prior noise decisions and apply the current
+        # title policy so old snapshots cannot revive badge churn as history.
+        noise=bool(raw.get("noise")) or is_noise_title(str(raw.get("title") or "")),
         confidence=Confidence(raw.get("confidence") or "medium"),
         negative=bool(raw.get("negative")),
         unresolved=bool(raw.get("unresolved")),
