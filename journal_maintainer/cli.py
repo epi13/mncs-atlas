@@ -11,7 +11,7 @@ from pathlib import Path
 from .checkpoint import determine_checkpoint
 from .config import load_config
 from .models import RunOutcome
-from .publication import check_changed_paths
+from .publication import check_changed_paths, rebuild_publication_indexes
 from .gitops import evaluate_github_promotion
 from .run import execute_run
 from .validate import validate_site
@@ -50,6 +50,10 @@ def build_parser() -> argparse.ArgumentParser:
     events.add_argument("--log", default="site/journal-events", help="Canonical event log directory")
     events.add_argument("--check", action="store_true", help="Fail when the projection differs instead of writing")
     sub.add_parser("verify-events", help="Verify the canonical event chain")
+    sub.add_parser(
+        "rebuild-indexes",
+        help="Rebuild the journal index and sitemap from existing entries",
+    )
     sub.add_parser("validate", help="Run Atlas site and journal checks")
     finalize = sub.add_parser("finalize", help="Re-evaluate one PR after independent CI completes")
     finalize.add_argument("--pr-number", type=int, required=True)
@@ -89,6 +93,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"- {error}")
             return 1
         print("Canonical event chain verifies.")
+        return 0
+    if args.command == "rebuild-indexes":
+        written = rebuild_publication_indexes(root)
+        for path in written:
+            print(f"wrote {path.relative_to(root)}")
         return 0
     if args.command == "render-events":
         import tempfile

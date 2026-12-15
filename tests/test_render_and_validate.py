@@ -8,9 +8,10 @@ from tempfile import TemporaryDirectory
 from journal_maintainer.journal_html import load_journal_entries, parse_journal_entry
 from journal_maintainer.models import CoveredInterval, DraftEntry, DraftSection, JournalRun, RunOutcome
 from journal_maintainer.paths import classify_changed_paths
+from journal_maintainer.publication import rebuild_publication_indexes
 from journal_maintainer.render import render_entry, render_index, render_sitemap
 from journal_maintainer.validate import validate_draft, validate_journal
-from tests.helpers import ROOT, make_atlas_tree
+from tests.helpers import ROOT, make_atlas_tree, write
 
 
 class RenderAndValidateTests(unittest.TestCase):
@@ -92,6 +93,38 @@ class RenderAndValidateTests(unittest.TestCase):
             [error for error in errors if "duplicate journal numbers" in error],
             f"published journal carries duplicate numbers: {errors}",
         )
+
+    def test_journal_indexes_rebuild_and_detect_stale_navigation(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = make_atlas_tree(Path(tmp))
+            journal = root / "site" / "journal"
+            filename = "2026-08-21-follow-up.html"
+            canonical = f"https://epi13.github.io/mncs-atlas/journal/{filename}"
+            write(
+                journal / filename,
+                f'''<!doctype html>
+<html lang="en"><head>
+<meta name="mncs:journal-number" content="2">
+<meta property="article:published_time" content="2026-08-21">
+<link rel="canonical" href="{canonical}">
+</head><body><h1>Follow-up</h1>
+<p>Non-normative journal record, not a specification.</p></body></html>
+''',
+            )
+
+            rebuild_publication_indexes(root)
+            self.assertEqual(validate_journal(journal), [])
+            index = (journal / "index.html").read_text(encoding="utf-8")
+            self.assertIn('rel="prev" href="2026-08-20-starting-the-development-journal.html"', index)
+            self.assertIn('rel="next" href="2026-08-21-follow-up.html"', index)
+
+            (journal / "index.html").write_text(
+                index.replace('rel="prev"', 'rel="obsolete"'), encoding="utf-8"
+            )
+            (journal.parent / "sitemap.xml").write_text("<urlset />", encoding="utf-8")
+            errors = validate_journal(journal)
+            self.assertIn("journal index is stale relative to the canonical renderer", errors)
+            self.assertIn("journal sitemap is stale relative to the canonical renderer", errors)
 
     def _numbered_draft(self, number: int) -> DraftEntry:
         covered = CoveredInterval(

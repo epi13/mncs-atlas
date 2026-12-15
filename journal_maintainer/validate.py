@@ -10,6 +10,7 @@ from pathlib import Path
 from .journal_html import ENTRY_NAME, load_journal_entries
 from .models import CANONICAL_PAGES_URL, DraftEntry
 from .paths import MIRROR_PATHS, MIRROR_TREES
+from .publication import render_publication_indexes
 from .sanitize import slugify
 
 
@@ -28,6 +29,9 @@ def validate_journal(journal_dir: Path) -> list[str]:
         return ["missing site/journal directory"]
     entries = load_journal_entries(journal_dir)
     names = [path.name for path in journal_dir.glob("*.html") if path.name != "index.html"]
+    index_path = journal_dir / "index.html"
+    if not index_path.is_file():
+        errors.append("missing site/journal/index.html")
     for name in names:
         if ENTRY_NAME.match(name) is None:
             errors.append(f"invalid journal filename: {name}")
@@ -63,8 +67,18 @@ def validate_journal(journal_dir: Path) -> list[str]:
                 errors.append(f"{entry.filename} is missing machine-maintained disclosure")
             if 'name="mncs:covered-start"' not in html or 'name="mncs:covered-end"' not in html:
                 errors.append(f"{entry.filename} is missing covered-period metadata")
-        if f'href="{entry.filename}"' not in (journal_dir / "index.html").read_text(encoding="utf-8"):
+        if index_path.is_file() and f'href="{entry.filename}"' not in index_path.read_text(encoding="utf-8"):
             errors.append(f"journal index does not list {entry.filename}")
+    if index_path.is_file():
+        expected_index, expected_sitemap = render_publication_indexes(journal_dir)
+        actual_index = index_path.read_text(encoding="utf-8")
+        if actual_index != expected_index:
+            errors.append("journal index is stale relative to the canonical renderer")
+        sitemap_path = journal_dir.parent / "sitemap.xml"
+        if not sitemap_path.is_file():
+            errors.append("missing site/sitemap.xml")
+        elif sitemap_path.read_text(encoding="utf-8") != expected_sitemap:
+            errors.append("journal sitemap is stale relative to the canonical renderer")
     return errors
 
 

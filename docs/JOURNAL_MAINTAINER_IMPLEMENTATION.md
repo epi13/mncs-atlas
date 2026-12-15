@@ -158,6 +158,10 @@ working tree is never treated as proof of a clean PR.
 The journal index lists entries newest-first and includes direct previous and
 next links to each entry's immediate chronological neighbors. The newest and
 oldest entries omit the direction for which no neighbor exists.
+`python -m journal_maintainer rebuild-indexes` regenerates the index, sitemap,
+and generated Pages root mirrors from the existing entry files. Validation
+compares those outputs with the renderer so stale navigation or discovery URLs
+fail before publication.
 
 Historical corrections/migrations require a separate implementation PR and
 are never eligible for routine auto-merge.
@@ -224,6 +228,10 @@ states, delayed pagination and pagination-cap failures, source inventory
 coverage, empty-repository receipts, read/write token separation, and
 finalizer provenance. Site and mirror checks remain independent of the
 journal package tests.
+
+Pages upload artifacts include the GitHub Actions run attempt in their names;
+the deploy step selects the same attempt-specific artifact. Retrying a failed
+deployment therefore does not make the run's prior upload ambiguous.
 
 ## Explicit deferred configuration
 
