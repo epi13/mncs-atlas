@@ -3,24 +3,40 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class WorkflowPublicationTests(unittest.TestCase):
-    def test_badge_updates_use_a_protected_pr_and_dispatched_checks(self) -> None:
+    def test_badge_updates_use_a_scoped_app_token_and_protected_pr(self) -> None:
         workflow = (ROOT / ".github/workflows/mncs-family.yml").read_text(encoding="utf-8")
-        self.assertIn("pull-requests: write", workflow)
-        self.assertIn("actions: write", workflow)
+        self.assertIn("actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc", workflow)
+        self.assertIn("MNCS_JOURNAL_APP_ID", workflow)
+        self.assertIn("MNCS_JOURNAL_APP_PRIVATE_KEY", workflow)
+        self.assertIn("repositories: mncs-atlas", workflow)
+        self.assertIn("permission-contents: write", workflow)
+        self.assertIn("permission-pull-requests: write", workflow)
+        self.assertIn("token: ${{ steps.badge-app-token.outputs.token }}", workflow)
+        self.assertIn("GH_TOKEN: ${{ steps.badge-app-token.outputs.token }}", workflow)
         self.assertIn("gh pr create", workflow)
-        self.assertIn('gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"', workflow)
-        self.assertIn('gh workflow run mncs-family.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"', workflow)
         self.assertIn('gh pr merge "$pull_request" --repo "$GITHUB_REPOSITORY" --auto --squash', workflow)
+        self.assertIn("headRefOid", workflow)
+        self.assertIn("statusCheckRollup", workflow)
+        self.assertIn("'site-integrity' 'wasm-reproducibility' 'mncs / family-verify'", workflow)
+        self.assertIn("deadline=$((SECONDS + 900))", workflow)
+        self.assertIn("Required check '$check_name' concluded", workflow)
+        self.assertNotIn("actions: write", workflow)
+        self.assertNotIn("github.token", workflow)
+        self.assertNotIn("gh workflow run", workflow)
+        self.assertNotIn("--force", workflow)
         self.assertNotIn("git push origin HEAD:main", workflow)
 
-    def test_atlas_ci_accepts_explicit_check_runs_for_automation_prs(self) -> None:
-        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-        self.assertIn("  workflow_dispatch:", workflow)
+    def test_badge_pr_checks_use_normal_pull_request_events(self) -> None:
+        family = (ROOT / ".github/workflows/mncs-family.yml").read_text(encoding="utf-8")
+        ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("  pull_request:", family)
+        self.assertIn("  pull_request:", ci)
+        self.assertNotIn("workflow_dispatch:", family)
+        self.assertNotIn("workflow_dispatch:", ci)
 
     def test_finalizer_ignores_non_journal_workflow_runs(self) -> None:
         workflow = (ROOT / ".github/workflows/journal-maintainer-finalizer.yml").read_text(encoding="utf-8")
