@@ -7,9 +7,11 @@ from tempfile import TemporaryDirectory
 
 from journal_maintainer.config import load_config
 from journal_maintainer.editorial import cluster_topics, meaningful_development, synthesize
+from journal_maintainer.evidence.github import _from_commit
 from journal_maintainer.evidence.experiments import gather_experiments
 from journal_maintainer.evidence.gather import _item_from_dict, gather_evidence
-from journal_maintainer.models import CoveredInterval, SourceClass
+from journal_maintainer.models import CoveredInterval, FamilyProject, SourceClass, utcnow
+from journal_maintainer.render import render_entry
 from tests.helpers import evidence_item, make_atlas_tree, write_evidence
 
 
@@ -86,6 +88,47 @@ class EditorialTests(unittest.TestCase):
             used = " ".join(item.title for cluster in clusters if not cluster.omitted for item in cluster.items)
             self.assertNotIn("bump urllib3", used)
             self.assertTrue(any("Journal" in cluster.title or "spine" in cluster.title.lower() for cluster in clusters if not cluster.omitted))
+
+    def test_concrete_compiler_work_is_classified_and_summarized_once(self) -> None:
+        subject = "Emit concrete Nat generics, byte views, and nominal records from Project SSA"
+        converted = _from_commit(
+            {"sha": "a" * 40, "commit": {"message": subject}},
+            project=FamilyProject("mncs-compiler", "Compiler", "https://github.com/epi13/mncs-compiler", "epi13", "mncs-compiler", "compiler"),
+            retrieved=utcnow(),
+        )
+        self.assertIsNotNone(converted)
+        self.assertEqual(converted.summary, "")
+        item = _item_from_dict(
+            evidence_item(
+                item_id="compiler-concrete-generics",
+                title=subject,
+                summary=subject,
+                kind="commit",
+                repository="epi13/mncs-compiler",
+                signal=12,
+            ),
+            SourceClass.OWNING_REPOSITORY,
+        )
+        clusters = cluster_topics([item], None)
+        self.assertEqual([cluster.topic_id for cluster in clusters], ["language-and-compiler"])
+
+        _clusters, draft = synthesize(
+            items=[item],
+            sources=[],
+            covered=_interval(),
+            previous=None,
+            existing_entries=[],
+            published=_interval().end_date,
+        )
+        self.assertEqual(draft.title, "Language and compiler")
+        article_text = " ".join(paragraph for section in draft.sections for paragraph in section.paragraphs)
+        self.assertEqual(article_text.lower().count(subject.lower()), 1)
+        self.assertNotIn("work centered on compiler:", article_text.lower())
+        self.assertNotIn(",,", draft.title)
+        self.assertEqual(draft.sections[0].evidence_ids, ["compiler-concrete-generics"])
+        self.assertEqual(draft.sections[0].sources[0]["url"], "https://github.com/epi13/mncs-compiler/pull/1")
+        rendered = render_entry(draft)
+        self.assertIn('href="https://github.com/epi13/mncs-compiler/pull/1"', rendered.html)
 
     def test_no_meaningful_activity_is_a_no_op(self) -> None:
         with TemporaryDirectory() as tmp:

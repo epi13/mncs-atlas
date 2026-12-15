@@ -120,8 +120,7 @@ class SafetyIntegrationTests(unittest.TestCase):
         self.assertEqual(total.repository_statuses["o/r"].value, "unavailable")
 
         class Partial(Outage):
-            def list_pulls(self, *_args, **_kwargs): return []
-            def list_issues(self, *_args, **_kwargs): return []
+            def list_issue_activity(self, *_args, **_kwargs): return []
             def list_commits(self, *_args, **_kwargs): return []
             def list_releases(self, *_args, **_kwargs): raise HttpError("HTTP_ERROR", "HTTP 503", status=503)
 
@@ -134,8 +133,22 @@ class SafetyIntegrationTests(unittest.TestCase):
         project = FamilyProject("p", "p", "https://github.com/o/r", "o", "r", "role")
 
         class FileFailure:
-            def list_pulls(self, *_args, **_kwargs):
+            def list_issue_activity(self, *_args, **_kwargs):
                 return [{
+                    "number": 3,
+                    "title": "Implement a substantive feature",
+                    "body": "bounded implementation",
+                    "state": "closed",
+                    "created_at": "2026-08-21T10:00:00Z",
+                    "updated_at": "2026-08-21T12:00:00Z",
+                    "closed_at": "2026-08-21T12:00:00Z",
+                    "pull_request": {"url": "https://api.github.com/repos/o/r/pulls/3"},
+                    "html_url": "https://github.com/o/r/pull/3",
+                    "labels": [],
+                }]
+
+            def get_pull(self, *_args, **_kwargs):
+                return {
                     "number": 3,
                     "title": "Implement a substantive feature",
                     "body": "bounded implementation",
@@ -143,9 +156,8 @@ class SafetyIntegrationTests(unittest.TestCase):
                     "merged_at": "2026-08-21T12:00:00Z",
                     "html_url": "https://github.com/o/r/pull/3",
                     "labels": [],
-                }]
+                }
 
-            def list_issues(self, *_args, **_kwargs): return []
             def list_commits(self, *_args, **_kwargs): return []
             def list_releases(self, *_args, **_kwargs): return []
             def pull_file_details(self, *_args, **_kwargs):
@@ -155,6 +167,75 @@ class SafetyIntegrationTests(unittest.TestCase):
         self.assertEqual(result.status.value, "partial")
         self.assertEqual(result.repository_statuses["o/r"].value, "partial")
         self.assertIn("pull files", result.detail or "")
+
+    def test_malformed_pull_detail_downgrades_repository_completeness(self) -> None:
+        interval = CoveredInterval(datetime(2026, 8, 21, tzinfo=timezone.utc), datetime(2026, 8, 21, 23, 59, tzinfo=timezone.utc))
+        project = FamilyProject("p", "p", "https://github.com/o/r", "o", "r", "role")
+
+        class MissingMergeField:
+            def list_issue_activity(self, *_args, **_kwargs):
+                return [{
+                    "number": 8,
+                    "title": "Close a substantive pull request",
+                    "state": "closed",
+                    "created_at": "2026-08-20T10:00:00Z",
+                    "updated_at": "2026-08-21T12:00:00Z",
+                    "closed_at": "2026-08-21T12:00:00Z",
+                    "pull_request": {"url": "https://api.github.com/repos/o/r/pulls/8"},
+                }]
+
+            def get_pull(self, *_args, **_kwargs): return {"number": 8, "state": "closed"}
+            def list_commits(self, *_args, **_kwargs): return []
+            def list_releases(self, *_args, **_kwargs): return []
+
+        result = gather_github(MissingMergeField(), [project], interval)
+        self.assertEqual(result.status.value, "partial")
+        self.assertEqual(result.repository_statuses["o/r"].value, "partial")
+        self.assertIn("pull details", result.detail or "")
+
+    def test_issue_activity_paginates_past_old_history_page_cap(self) -> None:
+        seen_pages: list[str] = []
+        seen_since: list[str] = []
+
+        def fetcher(url, **_kwargs):
+            query = parse_qs(urlparse(url).query)
+            page = query.get("page", ["1"])[0]
+            seen_pages.append(page)
+            seen_since.extend(query.get("since", []))
+            if page == "6":
+                return [{"id": 501}]
+            return [{"id": (int(page) - 1) * 100 + offset} for offset in range(100)]
+
+        client = GitHubClient("token", fetcher=fetcher)
+        boundary = datetime(2026, 11, 17, tzinfo=timezone.utc)
+        records = client.list_issue_activity("o", "r", since=boundary)
+
+        self.assertEqual(len(records), 501)
+        self.assertEqual(seen_pages, ["1", "2", "3", "4", "5", "6"])
+        self.assertEqual(set(seen_since), {"2026-11-17T00:00:00Z"})
+
+    def test_journal_backlog_prs_do_not_become_period_history(self) -> None:
+        interval = CoveredInterval(datetime(2026, 8, 21, tzinfo=timezone.utc), datetime(2026, 8, 21, 23, 59, tzinfo=timezone.utc))
+        project = FamilyProject("atlas", "Atlas", "https://github.com/epi13/mncs-atlas", "epi13", "mncs-atlas", "family-orientation")
+
+        class JournalBacklog:
+            def list_issue_activity(self, *_args, **_kwargs):
+                return [{
+                    "number": 42,
+                    "title": "journal: an old period remains open",
+                    "body": "publication backlog",
+                    "state": "open",
+                    "created_at": "2026-08-21T10:00:00Z",
+                    "updated_at": "2026-08-21T12:00:00Z",
+                    "pull_request": {"url": "https://api.github.com/repos/epi13/mncs-atlas/pulls/42"},
+                }]
+
+            def list_commits(self, *_args, **_kwargs): return []
+            def list_releases(self, *_args, **_kwargs): return []
+
+        result = gather_github(JournalBacklog(), [project], interval)
+        self.assertEqual(result.status.value, "empty")
+        self.assertEqual(result.items, [])
 
     def test_requested_changes_and_hold_block_current_head(self) -> None:
         class Client:

@@ -112,9 +112,39 @@ class GitHubClient:
             max_pages=5,
         ) if not item.get("pull_request")]
 
-    def list_releases(self, owner: str, repo: str, per_page: int = 10) -> list[JsonObject]:
+    def list_issue_activity(
+        self,
+        owner: str,
+        repo: str,
+        *,
+        since: datetime,
+        per_page: int = 100,
+        max_pages: int = 50,
+    ) -> list[JsonObject]:
+        """Read issues and pull requests touched since an interval boundary.
+
+        The unfiltered issue endpoint makes a small fixed page cap depend on a
+        repository's entire history. A weekly journal run instead needs items
+        touched since the start of its interval; the interval filter remains in
+        the evidence adapter, after retrieval. The page ceiling is explicit and
+        exhaustion raises ``PAGINATION_LIMIT`` so completeness stays UNKNOWN.
+        """
+
         return self._paged(
-            f"/repos/{quote(owner)}/{quote(repo)}/releases", {"per_page": str(per_page)}, max_pages=3
+            f"/repos/{quote(owner)}/{quote(repo)}/issues",
+            {
+                "state": "all",
+                "sort": "updated",
+                "direction": "asc",
+                "since": isoformat_utc(since) or "",
+                "per_page": str(per_page),
+            },
+            max_pages=max_pages,
+        )
+
+    def list_releases(self, owner: str, repo: str, per_page: int = 100) -> list[JsonObject]:
+        return self._paged(
+            f"/repos/{quote(owner)}/{quote(repo)}/releases", {"per_page": str(per_page)}, max_pages=5
         )
 
     def pull_files(self, owner: str, repo: str, number: int) -> list[str]:
