@@ -51,6 +51,11 @@ class WorkflowPublicationTests(unittest.TestCase):
         self.assertIn('if [ "$status" -eq 3 ]; then', workflow)
         self.assertIn("was evaluated and remains ineligible for automatic promotion", workflow)
 
+    def test_pages_deployment_uses_attempt_specific_artifact_names(self) -> None:
+        workflow = (ROOT / ".github/workflows/pages.yml").read_text(encoding="utf-8")
+        self.assertIn("name: github-pages-${{ github.run_attempt }}", workflow)
+        self.assertIn("artifact_name: github-pages-${{ github.run_attempt }}", workflow)
+
 
 if __name__ == "__main__":
     unittest.main()

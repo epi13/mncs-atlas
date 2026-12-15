@@ -73,6 +73,21 @@ The workflow should be idempotent with respect to the covered period. A retry mu
 
 If a period contains no meaningful MNCS development activity, the maintainer should prefer no publication over manufacturing an entry merely to satisfy the schedule.
 
+### Regenerating publication indexes
+
+After a renderer change, rebuild the existing journal index and sitemap from
+the published entry files without creating a journal entry:
+
+```bash
+python -m journal_maintainer rebuild-indexes
+```
+
+This also synchronizes the generated Pages root mirrors. Validation compares
+the committed index and sitemap with the canonical renderer, including
+chronological previous/next links and the latest-entry link. The Pages
+workflow gives each run attempt a distinct artifact name so a deployment retry
+does not leave duplicate artifacts for the deploy step.
+
 ## Editorial expectations
 
 The Development Journal is not a changelog.

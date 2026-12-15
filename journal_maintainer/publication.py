@@ -19,10 +19,20 @@ def publish_to_site(config: MaintainerConfig, rendered: RenderedEntry) -> list[P
     entry_path = journal_dir / rendered.draft.filename
     entry_path.write_text(rendered.html, encoding="utf-8")
 
+    index_path, sitemap_path = rebuild_publication_indexes(config.root)
+    return [entry_path, index_path, sitemap_path]
+
+
+def render_publication_indexes(journal_dir: Path) -> tuple[str, str]:
+    """Render the index and sitemap from the current authored journal entries."""
     entries = load_journal_entries(journal_dir)
     cards: list[tuple[str, str, str, object, int]] = []
     sitemap_entries: list[tuple[str, object]] = []
-    for entry in sorted(entries, key=lambda item: (item.number, item.published, item.filename), reverse=True):
+    for entry in sorted(
+        entries,
+        key=lambda item: (item.number, item.published, item.filename),
+        reverse=True,
+    ):
         parsed = Path(entry.path)
         html = parsed.read_text(encoding="utf-8")
         summary = _index_summary(html, entry.title)
@@ -31,16 +41,21 @@ def publish_to_site(config: MaintainerConfig, rendered: RenderedEntry) -> list[P
 
     latest = cards[0][0] if cards else "index.html"
     index_html = render_index(cards, latest)
-    index_path = journal_dir / "index.html"
-    index_path.write_text(index_html, encoding="utf-8")
-
     sitemap_entries.sort(key=lambda item: item[1])
     sitemap = render_sitemap(CANONICAL_PAGES_URL, sitemap_entries)
-    config.sitemap.write_text(sitemap, encoding="utf-8")
+    return index_html, sitemap
 
-    _sync_pages_root(config.root)
-    written = [entry_path, index_path, config.sitemap]
-    return written
+
+def rebuild_publication_indexes(root: Path) -> list[Path]:
+    """Rebuild only generated journal indexes, sitemap, and root mirrors."""
+    journal_dir = root / "site" / "journal"
+    index_html, sitemap = render_publication_indexes(journal_dir)
+    index_path = journal_dir / "index.html"
+    sitemap_path = root / "site" / "sitemap.xml"
+    index_path.write_text(index_html, encoding="utf-8")
+    sitemap_path.write_text(sitemap, encoding="utf-8")
+    _sync_pages_root(root)
+    return [index_path, sitemap_path]
 
 
 def _index_summary(html: str, fallback: str) -> str:

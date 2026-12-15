@@ -7,6 +7,8 @@ import shutil
 from datetime import date
 from pathlib import Path
 
+from journal_maintainer.render import render_index, render_sitemap
+
 ROOT = Path(__file__).resolve().parents[1]
 
 # The synthetic opening entry used by test trees. Tests must not depend on how
@@ -45,39 +47,14 @@ def _opening_entry_html() -> str:
 
 
 def _index_html(entries: list[tuple[str, str, int]]) -> str:
-    cards = []
-    for filename, title, number in entries:
-        cards.append(
-            f"""          <a class="project-card" href="{filename}">
-            <span class="project-type">Journal {number:03d}</span>
-            <h3>{title}</h3>
-          </a>"""
-        )
-    body = "\n".join(cards) if cards else "          <p>No journal entries have been published yet.</p>"
-    return f"""<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Journal — MNCS Atlas</title></head>
-<body>
-  <main id="main">
-    <section>
-{body}
-    </section>
-  </main>
-</body>
-</html>
-"""
+    cards = [(filename, title, title, OPENING_DATE, number) for filename, title, number in entries]
+    return render_index(cards, cards[0][0] if cards else "index.html")
 
 
 def _sitemap_xml(entries: list[tuple[str, date]]) -> str:
-    home = "https://epi13.github.io/mncs-atlas/"
-    urls = [f"  <url><loc>{home}</loc></url>", f"  <url><loc>{home}journal/</loc></url>"]
-    for filename, published in entries:
-        urls.append(f"  <url><loc>{home}journal/{filename}</loc><lastmod>{published.isoformat()}</lastmod></url>")
-    return (
-        '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
-        + "\n".join(urls)
-        + "\n</urlset>\n"
+    return render_sitemap(
+        "https://epi13.github.io/mncs-atlas/",
+        sorted(entries, key=lambda item: item[1]),
     )
 
 
