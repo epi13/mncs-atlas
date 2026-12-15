@@ -59,25 +59,33 @@ on every fresh collection. The supported editor workflow is therefore:
 
 ### GitHub token discovery
 
-Token priority: explicit argument → `MNCS_JOURNAL_APP_TOKEN` /
+Write-token priority: explicit argument → `MNCS_JOURNAL_APP_TOKEN` /
 `MNCS_JOURNAL_GITHUB_APP_TOKEN` (App identity) → `GITHUB_TOKEN` / `GH_TOKEN`
-→ an authenticated local `gh` CLI (`gh auth token`). Only App tokens satisfy
-guarded-promotion provenance; operator credentials are recorded as
+→ an authenticated local `gh` CLI (`gh auth token`). Family evidence reads use
+`MNCS_JOURNAL_READ_TOKEN` when configured and otherwise fall back to the write
+token for local compatibility. Only App tokens satisfy guarded-promotion
+provenance; operator credentials are recorded as
 `github_token_source: gh-cli|env|explicit` and never masquerade as the App.
 
 The App must be configured with only the repository permissions needed for
-publication and independent promotion. The producer requests Contents: write,
-Issues: write, and Pull requests: write. The finalizer requests Administration:
-read, Checks: read, Contents: read, Pull requests: write, and Commit statuses:
-read. The App installation must grant those permissions; promotion remains
-ineligible when branch-protection policy cannot be read. Prefer repository
-secrets `MNCS_JOURNAL_APP_ID` and `MNCS_JOURNAL_APP_PRIVATE_KEY`; the workflow
-mints a short-lived installation token scoped to `epi13/mncs-atlas` and records
-the App slug from the token action. If a pre-minted `MNCS_JOURNAL_APP_TOKEN` is
-used, set the non-secret repository variable `MNCS_JOURNAL_APP_SLUG` as well
-and rotate the token before expiry. No credential is stored in the repository.
-The workflow uses `GITHUB_TOKEN` only for ordinary checkout fallback in dry-run
-mode; an unattended publish requires the App token.
+publication and independent promotion. The writer token is scoped to
+`epi13/mncs-atlas` and requests Contents: write, Issues: write, and Pull
+requests: write. The separate evidence token is scoped to repository identities
+derived from the Atlas project catalog, central manifest snapshot, and curated
+orientation map; it requests Contents: read, Issues: read, and Pull requests:
+read. The finalizer requests Administration: read, Checks: read, Contents:
+read, Pull requests: write, and Commit statuses: read. The App installation
+must grant those permissions; promotion remains ineligible when branch-
+protection policy cannot be read. The family scope deduplicates canonical
+GitHub identities and keeps empty or unavailable repositories in each run
+receipt. Exhausted pagination and malformed page responses mark evidence
+incomplete rather than silently truncating it. Prefer repository secrets
+`MNCS_JOURNAL_APP_ID` and `MNCS_JOURNAL_APP_PRIVATE_KEY`; the workflow mints
+short-lived tokens and records the App slug from the token action. If a
+pre-minted `MNCS_JOURNAL_APP_TOKEN` is used, set the non-secret repository
+variable `MNCS_JOURNAL_APP_SLUG` as well and rotate the token before expiry. No
+credential is stored in the repository. `GITHUB_TOKEN` is only a checkout
+fallback; unattended publication requires both scoped App tokens.
 
 ## EvidenceBundle/editor protocol
 
@@ -187,13 +195,17 @@ Tests include temporary-repository base→head diffs for clean-checkout PRs,
 forged/reused maintainer branches, old-entry modification/deletion, accepted
 routine mutations, unknown mergeability, pending/missing checks, requested
 changes/holds, changed heads, editor-draft provenance, source outage/partial
-states, delayed pagination, and finalizer provenance. Site and mirror checks
-remain independent of the journal package tests.
+states, delayed pagination and pagination-cap failures, source inventory
+coverage, empty-repository receipts, read/write token separation, and
+finalizer provenance. Site and mirror checks remain independent of the
+journal package tests.
 
 ## Explicit deferred configuration
 
-Operators still need to configure the narrowly scoped GitHub App secrets, grant
-the listed installation permissions, enable required Atlas checks and Allow
-auto-merge, and provide a public experiment export if live experiment evidence
-is desired. Until those states are independently visible, production mode is
-`pr-only` or editor-preview and all promotion decisions remain fail-closed.
+The GitHub App secrets are not currently configured in the repository. An
+operator with access to the existing App must add its ID and private key, grant
+the writer, reader, and finalizer installation permissions, enable required
+Atlas checks and Allow auto-merge, and provide a public experiment export if
+live experiment evidence is desired. Until those states are independently
+visible, production mode is `pr-only` or editor-preview and all promotion
+decisions remain fail-closed.

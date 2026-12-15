@@ -170,6 +170,7 @@ local deterministic controller (scripts/atlas_refresh.py)
 query canonical state (catalog, workspace manifests, Commons records, registry)
         ↓
 projector/ builds dashboard.json (schema mncs-atlas.dashboard-projection/v1)
+registry/compiled.json is synchronized to site/registry.json
         ↓
 validate + sanitize + compare semantic hash
         ↓
@@ -182,7 +183,7 @@ GitHub Pages publishes the static mirror
 - **Dry run:** `python scripts/atlas_refresh.py --check` discovers, projects, and validates without writing anything.
 - **Local refresh:** `python scripts/atlas_refresh.py` regenerates derived files in the working tree.
 - **Publication:** `--publish` adds the narrow commit (generated files only, message carries the semantic hash) and pushes the current branch. Merging to `main` stays a human/PR decision.
-- **Safety:** the controller refuses when the tree holds non-generated changes, holds a single-instance lock, and never commits timestamps: the dashboard envelope carries only the observed semantic epoch outside the semantic hash, so re-rendering unchanged state is byte-identical.
+- **Safety:** the controller refuses when the tree holds non-generated changes, holds a single-instance lock, checks both compiled registry projections for freshness, and never commits timestamps: the dashboard envelope carries only the observed semantic epoch outside the semantic hash, so re-rendering unchanged state is byte-identical.
 - **Scheduling:** `python scripts/atlas_refresh.py --install-schedule` installs a user-level systemd timer (default Monday 07:13 local, configurable via `--cadence`); `--schedule-status` and `--uninstall-schedule` manage it. The scheduler is a host effect: it triggers the controller, it is not Atlas semantics. The timer is a legacy/offline fallback: ambient projection reconciliation owns dashboard freshness during normal MNCS sessions (see `.mncs/projections.json`), and the manual controller stays for offline use.
 
 Dashboard semantics: the dashboard (`dashboard.html`, data in `dashboard.json`) is a deterministic projection of observed state with provenance (source content identities, projector identity, observed epoch, availability). Availability (`complete`/`partial`/`unavailable`) reports what was readable at render time; it never asserts currency. Currency (current/stale) is an ambient reconciliation verdict, not a dashboard field. Missing evidence renders as UNKNOWN, never PASS. Authority, maturity, lifecycle, and implementation status stay separate concepts. The Development Journal is not a dashboard input: it interprets significant changes after the fact, and routine journal runs consume already-derived state rather than rediscovering the family.

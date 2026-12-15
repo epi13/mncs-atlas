@@ -286,6 +286,7 @@
     {
       "id": "control",
       "name": "MNCS Control MCP",
+      "repository": "https://github.com/epi13/mncs-control-mcp",
       "role": "protected-remote-workspace-control",
       "authority_class": "deployment-operator-control",
       "visibility": "deployment-private",

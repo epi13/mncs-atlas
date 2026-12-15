@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .checkpoint import branch_for_interval, determine_checkpoint
-from .config import MaintainerConfig, load_family_projects
+from .config import MaintainerConfig
 from .editorial import (
     _material_ambiguity,
     build_evidence_bundle,
@@ -93,15 +93,23 @@ def execute_run(
         run.finished_at = utcnow()
         return run
 
-    client = github_client or GitHubClient(config.github_token, api=config.github_api, user_agent=config.user_agent)
-    sources, items, repositories = gather_evidence(config, checkpoint.covered, github_client=client)
+    client = github_client or GitHubClient(
+        config.github_token,
+        api=config.github_api,
+        user_agent=config.user_agent,
+    )
+    reader = github_client or GitHubClient(
+        config.github_read_token,
+        api=config.github_api,
+        user_agent=config.user_agent,
+    )
+    sources, items, repositories = gather_evidence(config, checkpoint.covered, github_client=reader)
     run.sources = sources
     run.items = items
-    run.inspected_repositories = repositories or [
-        f"{project.owner}/{project.repo}"
-        for project in load_family_projects(config)
-        if project.owner and project.repo
-    ]
+    # This records repositories for which retrieval was actually attempted,
+    # including repositories with no events. It must not imply that a
+    # configured but unusable source was successfully inspected.
+    run.inspected_repositories = repositories
     run.evidence_gaps = [source.gap for source in sources if source.gap]
     bundle = build_evidence_bundle(
         interval=checkpoint.covered,

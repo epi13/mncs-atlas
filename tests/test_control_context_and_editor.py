@@ -199,6 +199,20 @@ class GhCliTokenTests(unittest.TestCase):
             self.assertEqual(config.github_token_source, "env")
             run.assert_not_called()
 
+    def test_family_read_token_is_separate_from_atlas_writer_token(self) -> None:
+        with mock.patch.dict(
+            "os.environ",
+            {
+                "MNCS_JOURNAL_APP_TOKEN": "atlas-write-token",
+                "MNCS_JOURNAL_READ_TOKEN": "family-read-token",
+            },
+            clear=False,
+        ):
+            config = load_config(Path("."), allow_gh_cli_token=False)
+        self.assertEqual(config.github_token, "atlas-write-token")
+        self.assertEqual(config.github_read_token, "family-read-token")
+        self.assertEqual(config.github_app_token, "atlas-write-token")
+
 
 class EditorDraftValidationTests(unittest.TestCase):
     def _draft(self, **overrides):
