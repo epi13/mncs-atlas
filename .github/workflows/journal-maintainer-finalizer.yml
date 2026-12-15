@@ -19,7 +19,8 @@ jobs:
     if: >-
       github.event_name != 'workflow_run' ||
       (github.event.workflow_run.event == 'pull_request' &&
-       github.event.workflow_run.conclusion == 'success')
+       github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'journal/maintainer/'))
     runs-on: ubuntu-latest
     steps:
       - name: Mint narrowly scoped GitHub App installation token

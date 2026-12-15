@@ -41,10 +41,19 @@ jobs:
   publish-badge:
     name: Publish committed MNCS badge
     needs: mncs
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]' }}
+    if: >-
+      ${{
+        needs.mncs.result == 'success' &&
+        github.event_name == 'push' &&
+        github.ref == 'refs/heads/main' &&
+        github.actor != 'github-actions[bot]' &&
+        !startsWith(github.event.head_commit.message, 'chore: refresh MNCS atlas badge for ')
+      }}
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: write
+      pull-requests: write
     steps:
       - name: Check out the tested revision
         # actions/checkout v7.0.1
@@ -70,7 +79,9 @@ jobs:
           manifest-digest: ${{ needs.mncs.outputs['manifest-digest'] }}
           carrier-revision: 731bebd7682099b0c4e4c8eefd9c4d79f521118d
 
-      - name: Commit the refreshed badge
+      - name: Open a verified badge pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
@@ -80,5 +91,37 @@ jobs:
             echo 'Badge is already current.'
             exit 0
           fi
-          git commit -m 'chore: refresh MNCS atlas badge'
-          git push origin HEAD:main
+
+          branch="automation/mncs-badge-${GITHUB_SHA}"
+          title="chore: refresh MNCS atlas badge for ${GITHUB_SHA:0:7}"
+          source_date=$(git show -s --format=%cI "$GITHUB_SHA")
+          git switch --create "$branch"
+          GIT_AUTHOR_DATE="$source_date" GIT_COMMITTER_DATE="$source_date" \
+            git commit -m "$title"
+          git push origin "HEAD:refs/heads/$branch"
+
+          pull_request=$(gh pr list --repo "$GITHUB_REPOSITORY" --state all \
+            --head "$branch" --json number,state,mergedAt --jq '.[0] // empty')
+          if [[ -z "$pull_request" ]]; then
+            body_file="$RUNNER_TEMP/mncs-badge-pr.md"
+            cat > "$body_file" <<EOF
+          This generated badge is bound to the verified main revision \`$GITHUB_SHA\` and its aggregate MNCS evidence.
+
+          Atlas CI and MNCS family verification are dispatched against this exact PR head. GitHub auto-merge will wait for all protected required checks.
+          EOF
+            gh pr create --repo "$GITHUB_REPOSITORY" --base main \
+              --head "$branch" --title "$title" --body-file "$body_file"
+            pull_request=$(gh pr view "$branch" --repo "$GITHUB_REPOSITORY" \
+              --json number --jq '.number')
+          else
+            state=$(jq -r '.state' <<< "$pull_request")
+            if [[ "$state" != "OPEN" ]]; then
+              echo "Badge PR for $GITHUB_SHA is already $state; leaving that disposition intact."
+              exit 0
+            fi
+            pull_request=$(jq -r '.number' <<< "$pull_request")
+          fi
+
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+          gh workflow run mncs-family.yml --repo "$GITHUB_REPOSITORY" --ref "$branch"
+          gh pr merge "$pull_request" --repo "$GITHUB_REPOSITORY" --auto --squash
