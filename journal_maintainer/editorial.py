@@ -29,11 +29,11 @@ from .models import (
     SourceStatus,
     TopicCluster,
 )
-from .sanitize import slugify, scrub_text
+from .sanitize import safe_url, slugify, scrub_text
 
 THEME_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("orientation-and-journal", "Orientation and the Development Journal", ("journal", "atlas", "orientation", "maintainer")),
-    ("family-record-spine", "Family record spine and concept reconstruction", ("spine", "reconstruction", "cre", "record spine")),
+    ("family-record-spine", "Family record spine and concept reconstruction", ("family record spine", "concept reconstruction", "record spine")),
     ("authority-and-evidence", "Authority, evidence, and UNKNOWN", ("authority", "conformance", "unknown", "evidence", "fail >")),
     ("language-and-compiler", "Language and compiler", ("language", "compiler", "ssa", "wasm", "hir", "syntax")),
     ("execution-fabric", "Execution and Fabric", ("fabric", "worker", "execution", "transport", "admission")),
@@ -280,8 +280,12 @@ def build_editor_brief(
 def _theme_for(item: EvidenceItem) -> str:
     repo = (item.repository or "").lower()
     project = (item.project_id or "").lower()
-    if "mncs-language" in repo or project == "mncs-language":
+    if any(name in repo for name in ("mncs-compiler", "mncs-language", "mncs-vm", "mncs-language-service", "mncs-stdlib")) or project in {
+        "mncs-compiler", "mncs-language", "mncs-vm", "mncs-language-service", "mncs-stdlib"
+    }:
         return "language-and-compiler"
+    if "mncs-environment" in repo or project == "mncs-environment":
+        return "operator-stack"
     if "mncs-fabric" in repo:
         return "execution-fabric"
     if "commons" in repo:
@@ -316,26 +320,23 @@ def _cluster_confidence(items: list[EvidenceItem]) -> Confidence:
     return Confidence.UNKNOWN
 
 
-_LEAD_INS = (
-    "Work concentrated on {lead}",
-    "The main thread was {lead}",
-    "Most of the signal came from {lead}",
-    "This area moved through {lead}",
-)
-
-
 def _cluster_summary(heading: str, items: list[EvidenceItem]) -> str:
     merged = [item for item in items if item.kind in {EvidenceKind.MERGED_PR, EvidenceKind.RFC, EvidenceKind.ARCHITECTURE, EvidenceKind.DOCUMENTATION}]
     open_items = [item for item in items if item.unresolved]
     negatives = [item for item in items if item.negative]
     lead = merged[0] if merged else items[0]
-    # Deterministic variation keyed on the heading keeps weekly entries from
-    # reading like a form letter while staying reproducible for tests.
-    index = sum(ord(char) for char in heading) % len(_LEAD_INS)
     lead_label = _short_label(lead)
-    parts = [_LEAD_INS[index].format(lead=lead_label)]
+    repo_name = lead.repository.split("/")[-1].lower() if lead.repository else ""
+    if ": " in lead_label:
+        prefix, remainder = lead_label.split(": ", 1)
+        aliases = {repo_name, repo_name.removeprefix("mncs-")}
+        if prefix.lower() in aliases:
+            lead_label = remainder
+    parts = [f"{heading.rstrip('.')} work centered on {lead_label.rstrip('.')}."]
     lead_detail = " ".join((lead.summary or "").split())
-    if lead_detail:
+    normalized_lead = lead_label.lower().rstrip(". ")
+    normalized_detail = lead_detail.lower().rstrip(". ")
+    if lead_detail and normalized_detail != normalized_lead and not normalized_detail.startswith(normalized_lead):
         parts.append(lead_detail.rstrip(".") + ".")
     extras = [_short_label(item) for item in merged[1:3] if item.title != lead.title]
     if extras:
@@ -365,24 +366,24 @@ def _short_label(item: EvidenceItem) -> str:
 
 def _section_for(cluster: TopicCluster) -> DraftSection:
     paragraphs = [cluster.summary]
-    supporting = []
-    seen_titles: set[str] = set()
-    for item in cluster.items[:6]:
+    sources: list[dict[str, str]] = []
+    evidence_ids: list[str] = []
+    seen_ids: set[str] = set()
+    for item in cluster.items:
         if item.kind == EvidenceKind.JOURNAL_ENTRY:
             continue
-        title_key = item.title.lower().strip()
-        if title_key in seen_titles or title_key == cluster.summary.lower()[: len(title_key)]:
+        if item.item_id in seen_ids:
             continue
-        seen_titles.add(title_key)
+        seen_ids.add(item.item_id)
+        evidence_ids.append(item.item_id)
+        url = safe_url(item.url)
+        if not url or not url.startswith("https://"):
+            continue
         repo = item.repository.split("/")[-1] if item.repository else None
         label = f"{repo}: {_short_label(item)}" if repo else _short_label(item)
-        supporting.append(label)
-        if len(supporting) >= 3:
+        sources.append({"evidence_id": item.item_id, "label": label, "url": url})
+        if len(sources) >= 5:
             break
-    # A single compact pointer list preserves inspectability without turning
-    # the section into a repeated changelog dump.
-    if supporting:
-        paragraphs.append("Evidence pointers: " + "; ".join(supporting) + ".")
     if cluster.unresolved_questions:
         paragraphs.append(
             "Open or unfinished pieces of this thread remain: " + "; ".join(cluster.unresolved_questions[:3]) + "."
@@ -391,7 +392,7 @@ def _section_for(cluster: TopicCluster) -> DraftSection:
         paragraphs.append(
             "Confidence here is limited. The maintainer is describing the evidence trail, not asserting that the interpretation is settled."
         )
-    return DraftSection(heading=cluster.title, paragraphs=paragraphs)
+    return DraftSection(heading=cluster.title, paragraphs=paragraphs, evidence_ids=evidence_ids, sources=sources)
 
 
 def _as_sentence(text: str) -> str:
@@ -433,12 +434,10 @@ def _title_and_lede(
 
 
 def _compact_title(clusters: list[TopicCluster]) -> str:
-    names = [cluster.title.split(":")[0].split(" and ")[0] for cluster in clusters[:3]]
-    if len(names) == 1:
-        return names[0]
-    if len(names) == 2:
-        return f"{names[0]}, and {names[1].lower()}"
-    return f"{names[0]}, {names[1].lower()}, and {names[2].lower()}"
+    # A journal title should name the dominant development. Enumerating
+    # headings produced fragments such as "evidence,, and family record
+    # spine" and overstated the coherence of unrelated topics.
+    return clusters[0].title.rstrip(" ,.") if clusters else "MNCS development notes"
 
 
 def _pretty_date(value: date) -> str:
@@ -520,12 +519,7 @@ def _from_draft_file(
     if evidence_bundle_id and supplied_bundle != evidence_bundle_id:
         raise ValueError("editor draft evidence_bundle_id does not match collected bundle")
     sections = [
-        DraftSection(
-            heading=str(section["heading"]),
-            paragraphs=[str(p) for p in section.get("paragraphs") or []],
-            note=str(section.get("note")) if section.get("note") else None,
-            evidence_ids=[str(item_id) for item_id in section.get("evidence_ids") or []],
-        )
+        _draft_section_from_payload(section, items)
         for section in payload.get("sections") or []
     ]
     number = int(payload.get("number") or next_journal_number(existing_entries))
@@ -552,6 +546,29 @@ def _from_draft_file(
         evidence_bundle_id=supplied_bundle,
     )
     return [], draft
+
+
+def _draft_section_from_payload(section: dict, items: list[EvidenceItem]) -> DraftSection:
+    if not isinstance(section, dict):
+        raise ValueError("editor draft section must be an object")
+    evidence_ids = [str(item_id) for item_id in section.get("evidence_ids") or []]
+    by_id = {item.item_id: item for item in items}
+    sources: list[dict[str, str]] = []
+    for item_id in evidence_ids:
+        item = by_id.get(item_id)
+        url = safe_url(item.url) if item else None
+        if not item or not url or not url.startswith("https://"):
+            continue
+        repo = item.repository.split("/")[-1] if item.repository else None
+        label = f"{repo}: {_short_label(item)}" if repo else _short_label(item)
+        sources.append({"evidence_id": item_id, "label": label, "url": url})
+    return DraftSection(
+        heading=str(section["heading"]),
+        paragraphs=[str(paragraph) for paragraph in section.get("paragraphs") or []],
+        note=str(section.get("note")) if section.get("note") else None,
+        evidence_ids=evidence_ids,
+        sources=sources,
+    )
 
 
 def build_evidence_bundle(

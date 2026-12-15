@@ -353,6 +353,7 @@ class DraftSection:
     paragraphs: list[str]
     note: str | None = None
     evidence_ids: list[str] = field(default_factory=list)
+    sources: list[dict[str, str]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

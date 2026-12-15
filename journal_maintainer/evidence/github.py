@@ -45,33 +45,41 @@ def gather_github(
         if not project.owner or not project.repo:
             continue
         repo_full = f"{project.owner}/{project.repo}"
-        pulls: list[dict] = []
+        activity: list[dict] = []
         issues: list[dict] = []
         commits: list[dict] = []
         releases: list[dict] = []
         endpoint_errors: list[str] = []
+        core_source_errors: list[str] = []
 
         def record_file_error(error: HttpError) -> None:
             _record_file_error(error, repo_full, endpoint_errors, errors)
 
+        def record_pull_error(error: HttpError) -> None:
+            message = f"{repo_full} pull details: {error}"
+            endpoint_errors.append(message)
+            errors.append(message)
+
         try:
-            pulls = client.list_pulls(project.owner, project.repo, state="all", per_page=50)
+            activity = client.list_issue_activity(
+                project.owner,
+                project.repo,
+                since=interval.start,
+                per_page=100,
+                max_pages=50,
+            )
         except HttpError as error:
-            message = f"{repo_full} pulls: {error}"; errors.append(message); endpoint_errors.append(message)
-        try:
-            issues = client.list_issues(project.owner, project.repo, state="all", per_page=20)
-        except HttpError as error:
-            message = f"{repo_full} issues: {error}"; errors.append(message); endpoint_errors.append(message)
+            message = f"{repo_full} issue activity: {error}"; errors.append(message); endpoint_errors.append(message); core_source_errors.append(message)
         try:
             commits = client.list_commits(project.owner, project.repo, since=interval.start, until=interval.end)
         except HttpError as error:
-            message = f"{repo_full} commits: {error}"; errors.append(message); endpoint_errors.append(message)
+            message = f"{repo_full} commits: {error}"; errors.append(message); endpoint_errors.append(message); core_source_errors.append(message)
         try:
             releases = client.list_releases(project.owner, project.repo)
         except HttpError as error:
-            message = f"{repo_full} releases: {error}"; errors.append(message); endpoint_errors.append(message)
-        records_present = bool(pulls or issues or commits or releases)
-        if len(endpoint_errors) == 4:
+            message = f"{repo_full} releases: {error}"; errors.append(message); endpoint_errors.append(message); core_source_errors.append(message)
+        records_present = bool(activity or commits or releases)
+        if len(core_source_errors) == 3:
             repository_statuses[repo_full] = SourceStatus.UNAVAILABLE
         elif endpoint_errors:
             repository_statuses[repo_full] = SourceStatus.PARTIAL
@@ -79,50 +87,73 @@ def gather_github(
             repository_statuses[repo_full] = SourceStatus.AVAILABLE
         else:
             repository_statuses[repo_full] = SourceStatus.EMPTY
-        if not pulls and not commits and not issues and not releases:
+        if not activity and not commits and not releases:
             continue
-        merged = []
-        open_prs = []
-        for raw in pulls:
-            merged_at = parse_iso_datetime(raw.get("merged_at"))
-            updated = parse_iso_datetime(raw.get("updated_at"))
-            if merged_at and interval.start <= merged_at <= interval.end:
-                merged.append(raw)
-            elif raw.get("state") == "open" and updated and interval.start <= updated <= interval.end:
-                open_prs.append(raw)
-        issues = [
-            raw
-            for raw in issues
-            if (occurred := parse_iso_datetime(raw.get("updated_at") or raw.get("closed_at")))
-            and interval.start <= occurred <= interval.end
-        ]
+        merged: list[tuple[dict, datetime]] = []
+        open_prs: list[tuple[dict, datetime]] = []
+        issue_events: list[tuple[dict, datetime]] = []
+        for raw in activity:
+            occurred = _period_event_time(raw, interval)
+            if occurred is None:
+                continue
+            if raw.get("pull_request"):
+                # Pending journal entries are workflow backlog, not MNCS
+                # developments. Their publication state is recorded by the
+                # producer/finalizer, not repeated as the period's history.
+                if project.repo.lower() == "mncs-atlas" and str(raw.get("title") or "").lower().startswith("journal:"):
+                    continue
+                closed_at = parse_iso_datetime(raw.get("closed_at"))
+                if closed_at and interval.start <= closed_at <= interval.end:
+                    number = raw.get("number")
+                    if not isinstance(number, int):
+                        message = f"{repo_full} pull details: activity record has no pull request number"
+                        endpoint_errors.append(message)
+                        errors.append(message)
+                        continue
+                    try:
+                        detail = client.get_pull(project.owner, project.repo, number)
+                    except HttpError as error:
+                        record_pull_error(error)
+                        continue
+                    if not isinstance(detail, dict) or "merged_at" not in detail:
+                        record_pull_error(HttpError("INVALID_RESPONSE", "pull details omitted merged_at"))
+                        continue
+                    merged_at = parse_iso_datetime(detail.get("merged_at")) if isinstance(detail, dict) else None
+                    if merged_at and interval.start <= merged_at <= interval.end:
+                        merged.append((detail, merged_at))
+                    continue
+                # If it closed after the interval, it was still open at the
+                # interval end. Retain that historical state without claiming
+                # that it remains open now.
+                if not closed_at or closed_at > interval.end:
+                    open_prs.append((raw, occurred))
+                continue
+            issue_events.append((raw, occurred))
 
-        for raw in merged:
+        for raw, occurred in merged:
             item = _from_issue(
                 raw,
                 project=project,
                 kind=EvidenceKind.MERGED_PR,
                 retrieved=retrieved,
+                occurred_at=occurred,
                 files=_maybe_files(client, project, raw, on_error=record_file_error),
             )
             if item:
                 items.append(item)
-        for raw in open_prs:
-            if raw.get("pull_request", {}).get("merged_at"):
-                continue
+        for raw, occurred in open_prs:
             item = _from_issue(
                 raw,
                 project=project,
                 kind=EvidenceKind.OPEN_PR,
                 retrieved=retrieved,
+                occurred_at=occurred,
                 files=_maybe_files(client, project, raw, on_error=record_file_error),
             )
             if item:
                 items.append(item)
-        for raw in issues:
-            if raw.get("pull_request"):
-                continue
-            item = _from_issue(raw, project=project, kind=EvidenceKind.ISSUE, retrieved=retrieved)
+        for raw, occurred in issue_events:
+            item = _from_issue(raw, project=project, kind=EvidenceKind.ISSUE, retrieved=retrieved, occurred_at=occurred)
             if item and (item.signal >= 3 or item.unresolved or item.negative):
                 items.append(item)
         for raw in commits:
@@ -234,6 +265,16 @@ def _record_file_error(
     errors.append(message)
 
 
+def _period_event_time(raw: dict, interval: CoveredInterval) -> datetime | None:
+    """Choose a repository event timestamp that falls within the interval."""
+
+    for key in ("closed_at", "merged_at", "updated_at", "created_at"):
+        value = parse_iso_datetime(raw.get(key))
+        if value and interval.start <= value <= interval.end:
+            return value
+    return None
+
+
 def _from_issue(
     raw: dict,
     *,
@@ -241,6 +282,7 @@ def _from_issue(
     kind: EvidenceKind,
     retrieved: datetime,
     files: list[str] | None = None,
+    occurred_at: datetime | None = None,
 ) -> EvidenceItem | None:
     number = raw.get("number")
     title = evidence_as_data(raw.get("title"), limit=180)
@@ -268,7 +310,7 @@ def _from_issue(
     score, noise = score_item(title, summary, files, labels)
     repo_full = f"{project.owner}/{project.repo}"
     nested = raw.get("pull_request") if isinstance(raw.get("pull_request"), dict) else {}
-    occurred = (
+    occurred = occurred_at or (
         parse_iso_datetime(raw.get("merged_at"))
         or parse_iso_datetime(nested.get("merged_at"))
         or parse_iso_datetime(raw.get("closed_at"))
@@ -308,6 +350,7 @@ def _from_commit(raw: dict, *, project: FamilyProject, retrieved: datetime) -> E
     if not message:
         return None
     title = message.split("\n", 1)[0]
+    body = message.split("\n", 1)[1] if "\n" in message else ""
     sha = str(raw.get("sha") or "")[:12]
     repo_full = f"{project.owner}/{project.repo}"
     score, noise = score_item(title, message, [], [])
@@ -317,7 +360,7 @@ def _from_commit(raw: dict, *, project: FamilyProject, retrieved: datetime) -> E
         source_class=SourceClass.OWNING_REPOSITORY,
         kind=EvidenceKind.COMMIT,
         title=title,
-        summary=summarize_body(message),
+        summary=summarize_body(body),
         provenance=EvidenceProvenance(
             source_class=SourceClass.OWNING_REPOSITORY,
             locator=str(raw.get("html_url") or sha),

@@ -8,7 +8,7 @@ from datetime import date
 
 from .editorial import format_pretty_date
 from .models import CANONICAL_PAGES_URL, DraftEntry, JournalRun, MAINTAINER_IDENTITY, RenderedEntry
-from .sanitize import escape_html
+from .sanitize import escape_html, safe_url
 
 JOURNAL_INDEX = "index.html"
 
@@ -48,6 +48,15 @@ def render_entry(draft: DraftEntry, run: JournalRun | None = None) -> RenderedEn
                 body_sections.append(f"          <p>{escape_html(paragraph)}</p>")
             else:
                 body_sections.append(f"          <p>{escape_html(paragraph)}</p>")
+        source_links = []
+        for source in section.sources:
+            url = safe_url(source.get("url"))
+            if not url or not url.startswith("https://"):
+                continue
+            label = escape_html(source.get("label") or "evidence")
+            source_links.append(f'<a href="{escape_html(url)}">{label}</a>')
+        if source_links:
+            body_sections.append(f"          <p>Evidence sources: {'; '.join(source_links)}.</p>")
         if section.note:
             body_sections.append(
                 f"""          <div class="journal-note">
