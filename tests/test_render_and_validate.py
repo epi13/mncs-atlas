@@ -71,6 +71,18 @@ class RenderAndValidateTests(unittest.TestCase):
         )
         self.assertIn("2026-08-21-notes.html", html)
         self.assertIn("Read the latest entry", html)
+        self.assertIn('rel="prev" href="2026-08-20-starting-the-development-journal.html"', html)
+        self.assertIn('rel="next" href="2026-08-21-notes.html"', html)
+        self.assertIn("Previous entry: Starting", html)
+        self.assertIn("Next entry: Notes", html)
+        self.assertEqual(html.count('rel="prev"'), 1)
+        self.assertEqual(html.count('rel="next"'), 1)
+        single_entry = render_index(
+            [("2026-08-21-notes.html", "Notes", "A later entry.", date(2026, 8, 21), 2)],
+            "2026-08-21-notes.html",
+        )
+        self.assertNotIn('rel="prev"', single_entry)
+        self.assertNotIn('rel="next"', single_entry)
         sitemap = render_sitemap("https://epi13.github.io/mncs-atlas/", [("2026-08-21-notes.html", date(2026, 8, 21))])
         self.assertIn("journal/2026-08-21-notes.html", sitemap)
 

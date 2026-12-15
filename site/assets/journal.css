@@ -31,6 +31,35 @@
   min-height: 0;
 }
 
+.journal-card {
+  display: grid;
+  gap: 8px;
+}
+
+.journal-sequence {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 0 6px;
+  font-size: .84rem;
+}
+
+.journal-sequence a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.journal-sequence a:hover,
+.journal-sequence a:focus-visible {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.journal-sequence .next {
+  margin-left: auto;
+  text-align: right;
+}
+
 .journal-article {
   padding-top: 72px;
 }

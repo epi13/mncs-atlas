@@ -155,6 +155,10 @@ or deletion of any old article and requires exactly one new canonical article
 plus its mirror. The same gate runs in CI and before publication; a clean
 working tree is never treated as proof of a clean PR.
 
+The journal index lists entries newest-first and includes direct previous and
+next links to each entry's immediate chronological neighbors. The newest and
+oldest entries omit the direction for which no neighbor exists.
+
 Historical corrections/migrations require a separate implementation PR and
 are never eligible for routine auto-merge.
 

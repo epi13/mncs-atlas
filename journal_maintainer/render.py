@@ -167,14 +167,36 @@ def render_entry(draft: DraftEntry, run: JournalRun | None = None) -> RenderedEn
 
 def render_index(entries: list[tuple[str, str, str, date, int]], latest_href: str) -> str:
     cards = []
-    for filename, title, summary, published, number in entries:
+    for index, (filename, title, summary, published, number) in enumerate(entries):
+        adjacent_links = []
+        if index + 1 < len(entries):
+            older_filename, older_title, _, _, _ = entries[index + 1]
+            adjacent_links.append(
+                f'<a rel="prev" href="{escape_html(older_filename)}">'
+                f'← Previous entry: {escape_html(older_title)}</a>'
+            )
+        if index > 0:
+            newer_filename, newer_title, _, _, _ = entries[index - 1]
+            adjacent_links.append(
+                f'<a class="next" rel="next" href="{escape_html(newer_filename)}">'
+                f'Next entry: {escape_html(newer_title)} →</a>'
+            )
+        adjacent_html = ""
+        if adjacent_links:
+            adjacent_html = (
+                '\n          <nav class="journal-sequence" aria-label="Adjacent journal entries">'
+                + "".join(adjacent_links)
+                + "</nav>"
+            )
         cards.append(
-            f"""          <a class="project-card" href="{escape_html(filename)}">
+            f"""          <div class="journal-card">
+          <a class="project-card" href="{escape_html(filename)}">
             <span class="project-type">{escape_html(format_pretty_date(published))} · Journal {number:03d}</span>
             <h3>{escape_html(title)}</h3>
             <p>{escape_html(summary)}</p>
             <span class="repo-link">Read entry ↗</span>
-          </a>"""
+          </a>{adjacent_html}
+          </div>"""
         )
     card_html = "\n".join(cards) if cards else "          <p>No journal entries have been published yet.</p>"
     latest_label = "Read the latest entry" if entries else "Read the first entry"
