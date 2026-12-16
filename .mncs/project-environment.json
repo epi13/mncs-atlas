@@ -2,14 +2,20 @@
   "name": "mncs-atlas-journal-maintenance",
   "working_checkout": "current",
   "workspace_scope": {
-    "repositories": ["mncs-atlas"]
+    "kind": "workspace",
+    "repositories": [
+      "mncs-atlas"
+    ]
   },
   "intent": {
-    "goal": "Maintain Atlas journal generation, independent verification, promotion, publication, and ecosystem orientation.",
-    "repositories": ["mncs-atlas"],
+    "goal": "Maintain Atlas family orientation, journal synthesis, independent promotion, and public publication continuity.",
+    "repositories": [
+      "mncs-atlas"
+    ],
     "constraints": [
-      "Keep Atlas implementation and evidence in mncs-atlas.",
-      "Preserve independent verification, provenance, protected paths, required checks, human holds, and fail-closed publication."
+      "Atlas owns non-normative family orientation; Commons remains authoritative for architecture and convergence facts.",
+      "Use isolated registered Atlas worktrees and preserve active claims, author-owned changes, and unrelated history.",
+      "Preserve independent verification, human holds, protected paths, required checks, provenance, and fail-closed publication gates."
     ]
   }
 }
