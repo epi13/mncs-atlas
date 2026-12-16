@@ -85,7 +85,11 @@ def execute_run(
     run.previous = checkpoint.previous
     run.covered = checkpoint.covered
     run.notes.extend(checkpoint.notes or [])
-    run.retry_of = checkpoint.existing_for_interval.publication_id if checkpoint.retry else None
+    run.retry_of = (
+        checkpoint.existing_for_interval.publication_id
+        if checkpoint.retry and checkpoint.existing_for_interval is not None
+        else None
+    )
 
     if checkpoint.outcome_hint == RunOutcome.ALREADY_PUBLISHED or checkpoint.covered is None:
         run.outcome = RunOutcome.ALREADY_PUBLISHED

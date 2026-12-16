@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from journal_maintainer.config import load_config
 from journal_maintainer.models import RunOutcome, SourceClass, SourceStatus
+from journal_maintainer.publication import rebuild_publication_indexes
 from journal_maintainer.render import render_entry
 from journal_maintainer.run import execute_run
 from journal_maintainer.validate import validate_draft, validate_journal
@@ -22,6 +23,46 @@ class RunTests(unittest.TestCase):
         config = load_config(root, evidence_file=evidence)
         output = kwargs.pop("output_dir", root / "out")
         return execute_run(config, now=NOW, dry_run=True, output_dir=output, **kwargs)
+
+    @staticmethod
+    def _seed_publication(root: Path, number: int, *, published: str,
+                          covered: tuple[str, str] | None = None) -> None:
+        slug = (
+            "bounded-journal-maintenance-met-small-repository-changes"
+            if number == 12 else f"fixture-entry-{number:03d}"
+        )
+        title = (
+            "Bounded journal maintenance met small repository changes"
+            if number == 12 else f"Prior fixture journal entry {number:03d}"
+        )
+        filename = f"{published}-{slug}.html"
+        canonical = f"https://epi13.github.io/mncs-atlas/journal/{filename}"
+        metadata = ""
+        disclosure = "This is a non-normative fixture journal record."
+        if covered is not None:
+            metadata = (
+                f'  <meta name="mncs:journal-number" content="{number:03d}">\n'
+                f'  <meta name="mncs:covered-start" content="{covered[0]}">\n'
+                f'  <meta name="mncs:covered-end" content="{covered[1]}">\n'
+                '  <meta name="mncs:maintainer" content="atlas-journal-maintainer">\n'
+            )
+            disclosure = (
+                "This machine-maintained entry is a non-normative fixture record "
+                "from Atlas Journal Maintainer."
+            )
+        html = f'''<!doctype html>
+<html lang="en"><head>
+  <meta charset="utf-8">
+{metadata}  <meta property="article:published_time" content="{published}">
+  <link rel="canonical" href="{canonical}">
+  <title>{title}</title>
+</head><body>
+  <h1>Development Journal · {number:03d}: {title}</h1>
+  <p>{disclosure} Non-normative.</p>
+</body></html>
+'''
+        for relative in ("site/journal", "journal"):
+            (root / relative / filename).write_text(html, encoding="utf-8")
 
     def test_normal_run_renders_machine_entry(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -64,6 +105,100 @@ class RunTests(unittest.TestCase):
             self.assertEqual(run.draft.number, 2)
             errors = validate_draft(run.draft, set())
             self.assertEqual(errors, [])
+
+    def test_retry_without_existing_publication_has_no_retry_target(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = make_atlas_tree(Path(tmp))
+            run = self._run(
+                root,
+                [
+                    {
+                        "source_class": "owning-repository",
+                        "status": "available",
+                        "consulted": True,
+                        "items": [
+                            evidence_item(
+                                item_id="retry-source",
+                                title="Retry follows an unpublished covered period",
+                                summary="The current interval has no previously published article.",
+                            )
+                        ],
+                    }
+                ],
+                retry=True,
+            )
+
+            self.assertEqual(run.outcome, RunOutcome.RETRY)
+            self.assertIsNone(run.retry_of)
+            self.assertIsNotNone(run.draft)
+            self.assertIsNotNone(run.rendered)
+            self.assertIsNone(run.failure)
+
+    def test_backlog_recovery_publishes_consecutive_nonoverlapping_periods(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = make_atlas_tree(Path(tmp))
+            prior_dates = [
+                "2026-08-27", "2026-09-03", "2026-09-10", "2026-09-17",
+                "2026-09-24", "2026-10-01", "2026-10-08", "2026-10-15",
+                "2026-10-29", "2026-11-09",
+            ]
+            for number, published in enumerate(prior_dates, start=2):
+                self._seed_publication(root, number, published=published)
+            self._seed_publication(
+                root, 12, published="2026-11-16",
+                covered=("2026-11-10", "2026-11-16"),
+            )
+            rebuild_publication_indexes(root)
+
+            expected = [
+                (13, "2026-11-17", "2026-11-23"),
+                (14, "2026-11-24", "2026-11-30"),
+                (15, "2026-12-01", "2026-12-07"),
+                (16, "2026-12-08", "2026-12-14"),
+            ]
+            published_entries = []
+            for number, start, end in expected:
+                evidence_file = write_evidence(
+                    root / f"evidence-{number:03d}.json",
+                    [
+                        {
+                            "source_class": "owning-repository",
+                            "status": "available",
+                            "consulted": True,
+                            "items": [
+                                evidence_item(
+                                    item_id=f"backlog-{number:03d}",
+                                    title=f"Verified implementation change for period {number:03d}",
+                                    summary="A substantive period-specific fixture change.",
+                                )
+                            ],
+                        }
+                    ],
+                )
+                config = load_config(root, evidence_file=evidence_file)
+                run = execute_run(
+                    config,
+                    now=datetime(2026, 12, 14, 23, 59, 59, tzinfo=timezone.utc),
+                    dry_run=False,
+                    publish=False,
+                )
+
+                self.assertIsNone(run.failure)
+                self.assertTrue(run.publication.eligible)
+                self.assertEqual(run.draft.number, number)
+                self.assertEqual(run.covered.start_date.isoformat(), start)
+                self.assertEqual(run.covered.end_date.isoformat(), end)
+                published_entries.append(run.draft.filename)
+
+            entries = validate_journal(root / "site" / "journal")
+            self.assertEqual(entries, [])
+            index = (root / "site" / "journal" / "index.html").read_text(encoding="utf-8")
+            for filename in published_entries:
+                self.assertIn(f'href="{filename}"', index)
+                self.assertEqual(
+                    (root / "site" / "journal" / filename).read_bytes(),
+                    (root / "journal" / filename).read_bytes(),
+                )
 
     def test_quiet_week_is_no_op(self) -> None:
         with TemporaryDirectory() as tmp:
