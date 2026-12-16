@@ -23,13 +23,14 @@ from .editorial import (
 from .evidence.gather import gather_evidence
 from .gitops import (
     GitError,
+    MAINTAINER_LABEL,
     commit_authorized_paths,
     evaluate_auto_merge,
     evaluate_github_promotion,
-    open_or_update_pull_request,
     push_branch,
     run_git,
     try_enable_auto_merge,
+    verify_maintainer_provenance,
 )
 from .github_client import GitHubClient
 from .http import HttpError
@@ -55,6 +56,109 @@ from .validate import validate_draft, validate_site
 # verbatim excerpts belong to the evidence bundle, not the journal.
 _MAX_SECTION_PARAGRAPH_CHARS = 2400
 _MAX_DRAFT_TOTAL_CHARS = 40000
+
+
+def _select_publication_branch(
+    config: MaintainerConfig,
+    client: GitHubClient,
+    preferred_branch: str,
+) -> str:
+    """Reuse only an App-owned PR branch; keep human branches untouched."""
+    if not config.github_app_slug:
+        raise GitError("Journal App slug is required to select a safe publication branch")
+
+    candidates = [preferred_branch, f"{preferred_branch}-app-recovery"]
+    candidates.extend(f"{preferred_branch}-app-recovery-{number}" for number in range(2, 101))
+    for branch in candidates:
+        pull = client.find_pull_request(config.owner, config.atlas_repo, branch, config.base_branch)
+        if pull is not None:
+            if not verify_maintainer_provenance(
+                pull,
+                owner=config.owner,
+                repo=config.atlas_repo,
+                branch=branch,
+                app_slug=config.github_app_slug,
+            ):
+                continue
+            fetched = run_git(
+                config.root,
+                "fetch",
+                "origin",
+                f"refs/heads/{branch}:refs/remotes/origin/{branch}",
+                check=False,
+            )
+            if fetched.returncode != 0:
+                raise GitError(f"could not refresh the verified Journal App branch {branch}")
+            return branch
+
+        remote = run_git(
+            config.root,
+            "ls-remote",
+            "--exit-code",
+            "origin",
+            f"refs/heads/{branch}",
+            check=False,
+        )
+        if remote.returncode == 2:
+            return branch
+        if remote.returncode != 0:
+            raise GitError(f"could not confirm whether publication branch {branch} is available")
+
+    raise GitError("no unoccupied Journal App publication branch was found after 100 recovery names")
+
+
+def _open_or_update_managed_pull_request(
+    client: GitHubClient,
+    config: MaintainerConfig,
+    *,
+    branch: str,
+    title: str,
+    body: str,
+) -> dict:
+    """Update an existing PR only after checking its App authorship."""
+    existing = client.find_pull_request(config.owner, config.atlas_repo, branch, config.base_branch)
+    if existing is not None:
+        if not verify_maintainer_provenance(
+            existing,
+            owner=config.owner,
+            repo=config.atlas_repo,
+            branch=branch,
+            app_slug=config.github_app_slug,
+        ):
+            raise GitError(f"refusing to update unverified pull request on publication branch {branch}")
+        number = existing.get("number")
+        if not isinstance(number, int):
+            raise GitError(f"verified pull request on publication branch {branch} has no valid number")
+        updated = client.update_pull_request(
+            config.owner,
+            config.atlas_repo,
+            number,
+            title=title,
+            body=body,
+        )
+        client.add_labels(config.owner, config.atlas_repo, number, [MAINTAINER_LABEL])
+        return updated or existing
+
+    created = client.create_pull_request(
+        config.owner,
+        config.atlas_repo,
+        title=title,
+        body=body,
+        head=branch,
+        base=config.base_branch,
+    )
+    if not verify_maintainer_provenance(
+        created,
+        owner=config.owner,
+        repo=config.atlas_repo,
+        branch=branch,
+        app_slug=config.github_app_slug,
+    ):
+        raise GitError("created pull request did not verify as Journal App-authored")
+    number = created.get("number")
+    if isinstance(number, int):
+        client.add_labels(config.owner, config.atlas_repo, number, [MAINTAINER_LABEL])
+    return created
 
 
 def execute_run(
@@ -280,6 +384,7 @@ def execute_run(
         from dataclasses import replace
         import tempfile
 
+        run.branch = _select_publication_branch(config, client, run.branch)
         worktree = Path(tempfile.mkdtemp(prefix="atlas-journal-"))
         run_git(config.root, "fetch", "origin", config.base_branch, check=False)
         start_ref = f"origin/{config.base_branch}"
@@ -314,7 +419,7 @@ def execute_run(
         finally:
             run_git(config.root, "worktree", "remove", "--force", str(worktree), check=False)
 
-        pull = open_or_update_pull_request(
+        pull = _open_or_update_managed_pull_request(
             client,
             config,
             branch=run.branch,

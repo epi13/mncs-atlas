@@ -3,13 +3,20 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
+from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from journal_maintainer.config import load_config
+from journal_maintainer.gitops import GitError
 from journal_maintainer.models import RunOutcome, SourceClass, SourceStatus
 from journal_maintainer.publication import rebuild_publication_indexes
 from journal_maintainer.render import render_entry
-from journal_maintainer.run import execute_run
+from journal_maintainer.run import (
+    _open_or_update_managed_pull_request,
+    _select_publication_branch,
+    execute_run,
+)
 from journal_maintainer.validate import validate_draft, validate_journal
 from tests.helpers import evidence_item, make_atlas_tree, write_evidence
 
@@ -199,6 +206,109 @@ class RunTests(unittest.TestCase):
                     (root / "site" / "journal" / filename).read_bytes(),
                     (root / "journal" / filename).read_bytes(),
                 )
+
+    def test_human_authored_journal_pr_gets_deterministic_app_recovery_branch(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = make_atlas_tree(Path(tmp))
+            config = load_config(root)
+            config.github_app_slug = "journal-maintainer"
+            preferred = "journal/maintainer/2026-12-08-2026-12-14"
+            human_pull = {
+                "number": 43,
+                "head": {
+                    "ref": preferred,
+                    "sha": "a" * 40,
+                    "repo": {"full_name": "epi13/mncs-atlas"},
+                },
+                "user": {"login": "epi13", "type": "User"},
+            }
+
+            class Client:
+                def __init__(self) -> None:
+                    self.lookups: list[str] = []
+
+                def find_pull_request(self, owner, repo, branch, base):
+                    self.lookups.append(branch)
+                    return human_pull if branch == preferred else None
+
+            client = Client()
+
+            def fake_git(_root, *args, check=True):
+                code = 2 if args[0] == "ls-remote" else 0
+                return CompletedProcess(["git", *args], code, "", "")
+
+            with patch("journal_maintainer.run.run_git", side_effect=fake_git):
+                branch = _select_publication_branch(config, client, preferred)
+
+            self.assertEqual(branch, f"{preferred}-app-recovery")
+            self.assertEqual(client.lookups, [preferred, f"{preferred}-app-recovery"])
+
+    def test_human_authored_journal_pr_is_never_updated(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = make_atlas_tree(Path(tmp))
+            config = load_config(root)
+            config.github_app_slug = "journal-maintainer"
+            branch = "journal/maintainer/2026-12-08-2026-12-14"
+
+            class Client:
+                def __init__(self) -> None:
+                    self.updates: list[int] = []
+
+                def find_pull_request(self, owner, repo, head, base):
+                    return {
+                        "number": 43,
+                        "head": {
+                            "ref": branch,
+                            "sha": "a" * 40,
+                            "repo": {"full_name": "epi13/mncs-atlas"},
+                        },
+                        "user": {"login": "epi13", "type": "User"},
+                    }
+
+                def update_pull_request(self, owner, repo, number, *, title, body):
+                    self.updates.append(number)
+                    return {}
+
+            client = Client()
+            with self.assertRaisesRegex(GitError, "refusing to update unverified"):
+                _open_or_update_managed_pull_request(
+                    client,
+                    config,
+                    branch=branch,
+                    title="journal: recovery",
+                    body="body",
+                )
+
+            self.assertEqual(client.updates, [])
+
+    def test_existing_app_authored_journal_pr_keeps_its_branch(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = make_atlas_tree(Path(tmp))
+            config = load_config(root)
+            config.github_app_slug = "journal-maintainer"
+            branch = "journal/maintainer/2026-12-08-2026-12-14"
+            app_pull = {
+                "number": 42,
+                "head": {
+                    "ref": branch,
+                    "sha": "b" * 40,
+                    "repo": {"full_name": "epi13/mncs-atlas"},
+                },
+                "user": {"login": "journal-maintainer[bot]", "type": "Bot"},
+            }
+
+            class Client:
+                def find_pull_request(self, owner, repo, head, base):
+                    return app_pull
+
+            def fake_git(_root, *args, check=True):
+                return CompletedProcess(["git", *args], 0, "", "")
+
+            with patch("journal_maintainer.run.run_git", side_effect=fake_git) as git:
+                selected = _select_publication_branch(config, Client(), branch)
+
+            self.assertEqual(selected, branch)
+            self.assertEqual(git.call_args.args[1:3], ("fetch", "origin"))
 
     def test_quiet_week_is_no_op(self) -> None:
         with TemporaryDirectory() as tmp:
