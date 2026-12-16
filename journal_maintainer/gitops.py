@@ -157,7 +157,7 @@ def verify_maintainer_provenance(
     """Verify repository/branch identity; labels and names are not authority."""
     head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
     head_repo = head.get("repo") if isinstance(head.get("repo"), dict) else {}
-    full_name = str(head_repo.get("full_name") or head.get("label") or "")
+    full_name = str(head_repo.get("full_name") or "")
     expected = f"{owner}/{repo}"
     actor = pull.get("user") if isinstance(pull.get("user"), dict) else {}
     login = str(actor.get("login") or "")
@@ -169,7 +169,7 @@ def verify_maintainer_provenance(
     bot_identity = actor_type == "Bot" and login in expected_logins
     return (
         str(head.get("ref") or "") == branch
-        and (full_name == expected or full_name == f"{owner}:{branch}")
+        and full_name == expected
         and bot_identity
         and bool(pull.get("head", {}).get("sha"))
     )
@@ -204,6 +204,10 @@ def evaluate_github_promotion(
         return AutoMergeEligibility(False, ["exact PR head SHA could not be confirmed"])
     if sha != expected_sha:
         return AutoMergeEligibility(False, ["head SHA changed after the triggering CI revision was observed"])
+    if str(current.get("state") or "").lower() != "open":
+        return AutoMergeEligibility(False, ["pull request is not open"])
+    if current.get("draft") is not False:
+        return AutoMergeEligibility(False, ["pull request draft state could not be confirmed as ready"])
     observed_base = pull.get("base") if isinstance(pull.get("base"), dict) else {}
     current_base = current.get("base") if isinstance(current.get("base"), dict) else {}
     if observed_base.get("sha") and current_base.get("sha") != observed_base.get("sha"):

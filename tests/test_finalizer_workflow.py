@@ -19,6 +19,8 @@ class FinalizerWorkflowTests(unittest.TestCase):
         self.assertIn('git fetch --no-tags origin "refs/pull/$number/head"', workflow)
         self.assertIn('fetched_sha=$(git rev-parse FETCH_HEAD)', workflow)
         self.assertIn("--expected-head-sha", workflow)
+        self.assertIn('cron: "17 23 * * *"', workflow)
+        self.assertIn("1000-result bound; completeness is unknown", workflow)
         self.assertNotIn("|| true", workflow)
         self.assertIn("MNCS_JOURNAL_APP_TOKEN is absent", workflow)
         self.assertIn('exit 1;', workflow)

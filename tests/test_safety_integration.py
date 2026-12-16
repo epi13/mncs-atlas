@@ -300,7 +300,7 @@ class SafetyIntegrationTests(unittest.TestCase):
     def test_requested_changes_and_hold_block_current_head(self) -> None:
         class Client:
             def pull_status(self, *_args, **_kwargs):
-                return {"number": 1, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}, {"name": "human-hold"}], "mergeable_state": "clean"}
+                return {"number": 1, "state": "open", "draft": False, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}, {"name": "human-hold"}], "mergeable_state": "clean"}
             def pull_reviews(self, *_args, **_kwargs): return [{"state": "CHANGES_REQUESTED"}]
             def check_runs(self, *_args, **_kwargs): return [{"status": "completed", "conclusion": "success"}]
             def combined_status(self, *_args, **_kwargs): return {"state": "success", "statuses": [{"context": "Atlas CI / site-integrity"}]}
@@ -319,7 +319,7 @@ class SafetyIntegrationTests(unittest.TestCase):
     def test_missing_or_pending_required_checks_block_promotion(self) -> None:
         class Client:
             def pull_status(self, *_args, **_kwargs):
-                return {"number": 1, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
+                return {"number": 1, "state": "open", "draft": False, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
             def pull_reviews(self, *_args, **_kwargs): return []
             def check_runs(self, *_args, **_kwargs): return [{"name": "Atlas CI / site-integrity", "status": "in_progress", "conclusion": None}]
             def combined_status(self, *_args, **_kwargs): return {"state": "pending", "statuses": []}
@@ -349,10 +349,58 @@ class SafetyIntegrationTests(unittest.TestCase):
         self.assertFalse(verify_maintainer_provenance(pull, owner="o", repo="r", branch="journal/maintainer/x"))
         self.assertFalse(verify_maintainer_provenance(pull, owner="o", repo="r", branch="journal/maintainer/x", app_slug="maintainer"))
 
+    def test_provenance_requires_repository_identity_not_an_owner_branch_label(self) -> None:
+        from journal_maintainer.gitops import verify_maintainer_provenance
+
+        pull = {
+            "head": {
+                "sha": "abc",
+                "ref": "journal/maintainer/x",
+                "label": "o:journal/maintainer/x",
+            },
+            "user": {"login": "maintainer[bot]", "type": "Bot"},
+        }
+        self.assertFalse(
+            verify_maintainer_provenance(
+                pull, owner="o", repo="r", branch="journal/maintainer/x",
+                app_slug="maintainer",
+            )
+        )
+
+    def test_closed_or_draft_pull_requests_are_ineligible(self) -> None:
+        class Config:
+            owner = "o"; atlas_repo = "r"; base_branch = "main"; github_app_slug = "maintainer"
+
+        for state, draft, expected_reason in (
+            ("closed", False, "not open"),
+            ("open", True, "draft state"),
+        ):
+            class Client:
+                def pull_status(self, *_args, state=state, draft=draft, **_kwargs):
+                    return {
+                        "number": 1,
+                        "state": state,
+                        "draft": draft,
+                        "base": {"ref": "main", "sha": "base"},
+                        "head": {
+                            "sha": "abc", "ref": "journal/maintainer/x",
+                            "repo": {"full_name": "o/r"},
+                        },
+                    }
+
+            result = evaluate_github_promotion(
+                Client(), Config(), {"number": 1, "base": {"sha": "base"}, "head": {"sha": "abc"}},
+                path_check=PathCheckResult(True, [], [], []),
+                validation_ok=True,
+                ambiguity=False,
+            )
+            self.assertFalse(result.eligible)
+            self.assertTrue(any(expected_reason in reason for reason in result.reasons))
+
     def test_checks_api_success_does_not_require_legacy_status_rows(self) -> None:
         class Client:
             def pull_status(self, *_args, **_kwargs):
-                return {"number": 1, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
+                return {"number": 1, "state": "open", "draft": False, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
             def pull_reviews(self, *_args, **_kwargs): return []
             def check_runs(self, *_args, **_kwargs): return [{"name": "Atlas CI / site-integrity", "status": "completed", "conclusion": "success", "app": {"id": 7}}]
             def combined_status(self, *_args, **_kwargs): return {"state": "pending", "statuses": []}
@@ -373,6 +421,8 @@ class SafetyIntegrationTests(unittest.TestCase):
             def pull_status(self, *_args, **_kwargs):
                 return {
                     "number": 1,
+                    "state": "open",
+                    "draft": False,
                     "base": {"ref": "main", "sha": "base"},
                     "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}},
                     "user": {"login": "maintainer[bot]", "type": "Bot"},
@@ -403,7 +453,7 @@ class SafetyIntegrationTests(unittest.TestCase):
     def test_latest_required_check_failure_blocks_optional_success(self) -> None:
         class Client:
             def pull_status(self, *_args, **_kwargs):
-                return {"number": 1, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
+                return {"number": 1, "state": "open", "draft": False, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
             def pull_reviews(self, *_args, **_kwargs): return []
             def check_runs(self, *_args, **_kwargs): return [
                 {"id": 1, "name": "required-ci", "status": "completed", "conclusion": "failure"},
@@ -424,7 +474,7 @@ class SafetyIntegrationTests(unittest.TestCase):
     def test_legacy_status_only_required_context_is_supported(self) -> None:
         class Client:
             def pull_status(self, *_args, **_kwargs):
-                return {"number": 1, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
+                return {"number": 1, "state": "open", "draft": False, "base": {"ref": "main", "sha": "base"}, "head": {"sha": "abc", "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
             def pull_reviews(self, *_args, **_kwargs): return []
             def check_runs(self, *_args, **_kwargs): return []
             def combined_status(self, *_args, **_kwargs): return {"state": "success", "statuses": [{"context": "legacy-required", "state": "success"}]}
@@ -438,11 +488,103 @@ class SafetyIntegrationTests(unittest.TestCase):
         result = evaluate_github_promotion(Client(), Config(), pull, path_check=PathCheckResult(True, [], [], []), validation_ok=True, ambiguity=False)
         self.assertTrue(result.eligible, result.reasons)
 
+    def test_required_app_identity_cannot_fall_back_to_a_legacy_status(self) -> None:
+        class Client:
+            def pull_status(self, *_args, **_kwargs):
+                return {
+                    "number": 1,
+                    "state": "open",
+                    "draft": False,
+                    "base": {"ref": "main", "sha": "base"},
+                    "head": {
+                        "sha": "abc", "ref": "journal/maintainer/x",
+                        "repo": {"full_name": "o/r"},
+                    },
+                    "user": {"login": "maintainer[bot]", "type": "Bot"},
+                    "labels": [{"name": "journal-maintainer"}],
+                    "mergeable_state": "clean",
+                }
+
+            def pull_reviews(self, *_args, **_kwargs): return []
+            def check_runs(self, *_args, **_kwargs):
+                return [{"name": "required-ci", "status": "completed", "conclusion": "success", "app": {"id": 7}}]
+            def combined_status(self, *_args, **_kwargs):
+                return {"state": "success", "statuses": [{"context": "required-ci", "state": "success"}]}
+            def branch_protection(self, *_args, **_kwargs):
+                return {"required_status_checks": {"checks": [{"context": "required-ci", "app_id": 99}]}}
+            def repo_settings(self, *_args, **_kwargs): return {"allow_auto_merge": True}
+
+        class Config:
+            owner = "o"; atlas_repo = "r"; base_branch = "main"; github_app_slug = "maintainer"
+
+        result = evaluate_github_promotion(
+            Client(), Config(), {"number": 1, "base": {"sha": "base"}, "head": {"sha": "abc"}},
+            path_check=PathCheckResult(True, [], [], []),
+            validation_ok=True,
+            ambiguity=False,
+        )
+        self.assertFalse(result.eligible)
+        self.assertTrue(any("required contexts are absent" in reason for reason in result.reasons))
+
+    def test_check_run_and_commit_status_pages_cover_reported_totals(self) -> None:
+        seen: dict[str, list[str]] = {"check_runs": [], "statuses": []}
+
+        def fetcher(url, **_kwargs):
+            page = parse_qs(urlparse(url).query).get("page", ["1"])[0]
+            if "check-runs" in url:
+                seen["check_runs"].append(page)
+                key = "check_runs"
+            else:
+                seen["statuses"].append(page)
+                key = "statuses"
+            batch = ([{"id": int(page) * 100 + index} for index in range(100)]
+                     if page == "1" else [{"id": 101}])
+            return {"total_count": 101, "state": "success", key: batch}
+
+        client = GitHubClient("token", fetcher=fetcher)
+        check_runs = client.check_runs("o", "r", "abc")
+        statuses = client.combined_status("o", "r", "abc")["statuses"]
+        self.assertEqual(len(check_runs), 101)
+        self.assertEqual(len(statuses), 101)
+        self.assertEqual(seen, {"check_runs": ["1", "2"], "statuses": ["1", "2"]})
+
+    def test_check_run_pagination_cap_fails_closed(self) -> None:
+        seen_pages: list[str] = []
+
+        def fetcher(url, **_kwargs):
+            page = parse_qs(urlparse(url).query).get("page", ["1"])[0]
+            seen_pages.append(page)
+            return {
+                "total_count": 2001,
+                "check_runs": [{"id": int(page) * 100 + index} for index in range(100)],
+            }
+
+        client = GitHubClient("token", fetcher=fetcher)
+        with self.assertRaises(HttpError) as raised:
+            client.check_runs("o", "r", "abc")
+        self.assertEqual(raised.exception.code, "PAGINATION_LIMIT")
+        self.assertEqual(len(seen_pages), GitHubClient.CHECK_RUNS_MAX_PAGES)
+
+    def test_disable_auto_merge_requires_github_confirmation(self) -> None:
+        def fetcher(_url, *, payload, **_kwargs):
+            self.assertIn("disablePullRequestAutoMerge", payload["query"])
+            return {
+                "data": {
+                    "disablePullRequestAutoMerge": {
+                        "pullRequest": {"number": 1, "autoMergeRequest": None},
+                    },
+                },
+            }
+
+        disabled, message = GitHubClient("token", fetcher=fetcher).disable_auto_merge("PR_test")
+        self.assertTrue(disabled)
+        self.assertEqual(message, "auto-merge disabled")
+
     def test_required_context_match_is_exact_and_head_change_blocks(self) -> None:
         class Client:
             current_sha = "new"
             def pull_status(self, *_args, **_kwargs):
-                return {"number": 1, "base": {"ref": "main", "sha": "base"}, "head": {"sha": self.current_sha, "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
+                return {"number": 1, "state": "open", "draft": False, "base": {"ref": "main", "sha": "base"}, "head": {"sha": self.current_sha, "ref": "journal/maintainer/x", "repo": {"full_name": "o/r"}}, "user": {"login": "maintainer[bot]", "type": "Bot"}, "labels": [{"name": "journal-maintainer"}], "mergeable_state": "clean"}
             def pull_reviews(self, *_args, **_kwargs): return []
             def check_runs(self, *_args, **_kwargs): return [{"name": "Atlas CI / site-integrity", "status": "completed", "conclusion": "success"}]
             def combined_status(self, *_args, **_kwargs): return {"state": "pending", "statuses": []}
