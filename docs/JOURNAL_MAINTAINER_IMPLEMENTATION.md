@@ -146,14 +146,18 @@ prevent overlapping scheduled runs from racing one interval.
 
 ## Routine mutation and complete diff gate
 
-Routine publication may add one dated canonical article, its generated root
-mirror, update the journal index and sitemap, and update only generated mirrors
-required by those changes. `paths.diff_paths()` and `check_diff()` inspect an
-explicit trusted `base...head` range, including committed changes, deletions,
-renames, and reused-branch history. `verify_append_only()` rejects modification
-or deletion of any old article and requires exactly one new canonical article
-plus its mirror. The same gate runs in CI and before publication; a clean
-working tree is never treated as proof of a clean PR.
+Routine publication may add one dated canonical article. A bounded backlog
+recovery may add up to 16 articles in one PR when each article continues the
+base revision's numbering and covered period without gaps or overlap. Both
+forms require the generated root mirror for every article, updated journal
+index and sitemap, and only generated mirrors required by those changes.
+`paths.diff_paths()` and `check_diff()` inspect an explicit trusted
+`base...head` range, including committed changes, deletions, renames, and
+reused-branch history. `verify_append_only()` rejects modification or deletion
+of any old article, validates the consecutive numbers and contiguous covered
+dates against the latest numbered base entry, and compares each new article
+byte-for-byte with its root mirror. The same gate runs in CI and before
+publication; a clean working tree is never treated as proof of a clean PR.
 
 The journal index lists entries newest-first and includes direct previous and
 next links to each entry's immediate chronological neighbors. The newest and
