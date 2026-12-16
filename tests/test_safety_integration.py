@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from urllib.parse import parse_qs, urlparse
@@ -28,7 +28,8 @@ def _repo(root: Path) -> tuple[Path, str]:
     _git(root, "config", "user.email", "tests@example.invalid")
     _git(root, "config", "user.name", "tests")
     (root / "site/journal").mkdir(parents=True)
-    (root / "site/journal/2026-08-20-old-entry.html").write_text("old", encoding="utf-8")
+    baseline = _journal_html(12, "2026-08-13", "2026-08-20")
+    (root / "site/journal/2026-08-20-old-entry.html").write_text(baseline, encoding="utf-8")
     (root / "site/journal/index.html").write_text("old index", encoding="utf-8")
     (root / "site/sitemap.xml").write_text("old sitemap", encoding="utf-8")
     (root / "journal").mkdir()
@@ -38,6 +39,26 @@ def _repo(root: Path) -> tuple[Path, str]:
     _git(root, "add", ".")
     _git(root, "commit", "-qm", "base")
     return root, _git(root, "rev-parse", "HEAD")
+
+
+def _journal_html(number: int, start: str, end: str) -> str:
+    return (
+        "<!doctype html><html><head>"
+        f'<meta name="mncs:journal-number" content="{number:03d}">'
+        f'<meta name="mncs:covered-start" content="{start}">'
+        f'<meta name="mncs:covered-end" content="{end}">'
+        "</head><body>entry</body></html>\n"
+    )
+
+
+def _add_entries(root: Path, entries: list[tuple[int, str, str]]) -> None:
+    for number, start, end in entries:
+        filename = f"{end}-entry-{number:03d}.html"
+        html = _journal_html(number, start, end)
+        (root / "site/journal" / filename).write_text(html, encoding="utf-8")
+        (root / "journal" / filename).write_text(html, encoding="utf-8")
+    for relative in ("site/journal/index.html", "journal/index.html", "site/sitemap.xml", "sitemap.xml"):
+        (root / relative).write_text("updated", encoding="utf-8")
 
 
 class SafetyIntegrationTests(unittest.TestCase):
@@ -65,15 +86,54 @@ class SafetyIntegrationTests(unittest.TestCase):
     def test_one_new_entry_index_sitemap_and_mirror_is_accepted(self) -> None:
         with TemporaryDirectory() as tmp:
             root, base = _repo(Path(tmp) / "repo")
-            article = "2026-08-21-new-entry.html"
-            (root / f"site/journal/{article}").write_text("new", encoding="utf-8")
-            (root / f"journal/{article}").write_text("new", encoding="utf-8")
-            for relative in ("site/journal/index.html", "journal/index.html", "site/sitemap.xml", "sitemap.xml"):
-                (root / relative).write_text("updated", encoding="utf-8")
+            _add_entries(root, [(13, "2026-08-21", "2026-08-21")])
             _git(root, "add", ".")
             _git(root, "commit", "-qm", "routine journal")
             result = check_diff(root, base=base)
             self.assertTrue(result.allowed, result.history_errors)
+
+    def test_four_missed_periods_reconcile_in_one_append_only_backlog_pr(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root, base = _repo(Path(tmp) / "repo")
+            _add_entries(root, [
+                (13, "2026-08-21", "2026-08-27"),
+                (14, "2026-08-28", "2026-09-03"),
+                (15, "2026-09-04", "2026-09-10"),
+                (16, "2026-09-11", "2026-09-17"),
+            ])
+            _git(root, "add", ".")
+            _git(root, "commit", "-qm", "reconcile four missed journal periods")
+            result = check_diff(root, base=base)
+            self.assertTrue(result.allowed, result.history_errors)
+
+    def test_backlog_recovery_rejects_a_gap_between_periods(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root, base = _repo(Path(tmp) / "repo")
+            _add_entries(root, [
+                (13, "2026-08-21", "2026-08-27"),
+                (14, "2026-08-29", "2026-09-03"),
+            ])
+            _git(root, "add", ".")
+            _git(root, "commit", "-qm", "gapped journal recovery")
+            result = check_diff(root, base=base)
+            self.assertFalse(result.allowed)
+            self.assertTrue(any("contiguous and non-overlapping" in error for error in result.history_errors))
+
+    def test_backlog_recovery_is_bounded_to_sixteen_entries(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root, base = _repo(Path(tmp) / "repo")
+            entries: list[tuple[int, str, str]] = []
+            start = date(2026, 8, 21)
+            for number in range(13, 30):
+                end = start + timedelta(days=6)
+                entries.append((number, start.isoformat(), end.isoformat()))
+                start = end + timedelta(days=1)
+            _add_entries(root, entries)
+            _git(root, "add", ".")
+            _git(root, "commit", "-qm", "oversized journal recovery")
+            result = check_diff(root, base=base)
+            self.assertFalse(result.allowed)
+            self.assertTrue(any("bounded to 16 new articles" in error for error in result.history_errors))
 
     def test_unknown_mergeability_and_changed_head_block_promotion(self) -> None:
         path = PathCheckResult(True, [], [], [])
