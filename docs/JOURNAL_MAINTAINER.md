@@ -297,7 +297,7 @@ Production readiness is a deployment/configuration state, not something unit tes
 - Prefer MNCS Control MCP for bounded workspace operations and local Atlas validation.
 - Automatically produce a PR but do not require automatic merge yet.
 
-**Current status:** `.github/workflows/journal-maintainer.yml` invokes the CLI weekly in PR-only mode. Dispatch defaults to dry-run. A separate finalizer re-evaluates exact PR heads after each Atlas CI and family workflow completion, including failures. When App credentials are available, it records failed or pending required checks as ineligible; a later completion or explicit dispatch re-evaluates the exact head. Writer/finalizer and read-only family evidence use separate GitHub Apps; missing credentials or required-check policy fails closed.
+**Current status:** `.github/workflows/journal-maintainer.yml` invokes the CLI weekly in PR-only mode. Dispatch defaults to dry-run. A separate finalizer re-evaluates exact PR heads after each Atlas CI and family workflow completion, including failures, and runs a daily recovery pass over all open maintainer PRs. When App credentials are available, it records failed or pending required checks as ineligible; a later completion or scheduled pass re-evaluates the current exact head. Writer/finalizer and read-only family evidence use separate GitHub Apps; missing credentials or required-check policy fails closed. Only PRs created by the configured Journal Maintainer App can be automatically promoted; a legacy human-authored journal PR must be regenerated through the App-backed producer.
 
 ### Phase 3 — Guarded auto-merge
 
@@ -306,7 +306,7 @@ Production readiness is a deployment/configuration state, not something unit tes
 - Enable GitHub auto-merge for qualifying journal-only PRs.
 - Leave any ambiguous, failed, conflicted, or expanded PR open.
 
-**Current status:** the path/history gate is enforced against an explicit trusted base and exact head in CI and publication. PR creation and final promotion are separate. The finalizer evaluates only the latest attempt for each protected required context; optional skipped checks do not block promotion. Guarded-auto remains unavailable until the Atlas-only writer/finalizer App, read-only family evidence App, branch protection with required checks, and repository auto-merge setting are configured and independently verified.
+**Current status:** the path/history gate is enforced against an explicit trusted base and exact head in CI and publication. PR creation and final promotion are separate. The finalizer evaluates the latest attempt for every protected required context, reads Check Runs and legacy commit statuses with bounded complete pagination, and fails closed on incomplete results. Optional skipped checks do not block promotion. A later ineligible decision cancels an existing auto-merge request. Guarded-auto remains unavailable until the Atlas-only writer/finalizer App, read-only family evidence App, branch protection with required checks, and repository auto-merge setting are configured and independently verified.
 
 ### Phase 4 — Stronger machine-native provenance
 
