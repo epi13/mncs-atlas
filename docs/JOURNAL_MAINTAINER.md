@@ -228,7 +228,7 @@ Full autonomous merge is acceptable only when **all** of the following are true:
 
 - the pull request was produced by the configured Journal Maintainer GitHub App path and its head repository/actor/label provenance is independently verified;
 - every changed file is within the authorized journal publication surface or is an expected generated mirror of an authorized canonical change;
-- the complete trusted base→head diff contains one new dated canonical article, its generated mirror, the index/sitemap updates, and no historical article mutation/deletion;
+- the complete trusted base→head diff contains either one new dated canonical article or a bounded recovery of at most 16 consecutively numbered articles with contiguous, non-overlapping covered periods; every article has an identical generated mirror, the index/sitemap are updated, and no historical article is mutated or deleted;
 - there are no merge conflicts;
 - required Atlas CI checks have actually succeeded for the exact current head SHA (pending, missing, stale, or UNKNOWN is not CLEAN);
 - the generated Pages mirror is synchronized;
