@@ -172,10 +172,10 @@ are never eligible for routine auto-merge.
 
 ## Evidence retrieval and status
 
-GitHub adapters paginate bounded PR/issue/commit/release windows and inspect
-bounded changed-file patches for high-signal documentation. Each owning repo
-tracks endpoint completeness explicitly. A total owning-repository outage is
-`UNAVAILABLE` and fails closed; mixed endpoint/repository retrieval is
+GitHub adapters paginate bounded PR/issue/commit/release/check/status windows
+and inspect bounded changed-file patches for high-signal documentation. Each
+owning repo tracks endpoint completeness explicitly. A total owning-repository
+outage is `UNAVAILABLE` and fails closed; mixed endpoint/repository retrieval is
 `PARTIAL` and remains uncertain; an intact no-record interval is `EMPTY`.
 Commons and experiments remain public/configured adapters only; the MNCS
 Control journal-context bundle (`--journal-context-file`) is the supported
@@ -190,14 +190,16 @@ The producer creates/updates a PR and records the current covered interval,
 source classes, evidence gaps, bundle identity, editor path, and current head
 SHA. It does not treat local validation as independent CI. The finalizer runs
 from trusted `workflow_run` events after each completion of Atlas CI and
-`mncs-family`, whether that workflow succeeded or failed, or from explicit
-`workflow_dispatch` recovery. When App credentials are available, a required
-check that is still pending or has failed is recorded as ineligible; a later
-completion event re-evaluates the same exact PR head. It does not use
-`pull_request_target`: public repositories can block that event before a job
-starts. A CI-triggered run selects only open maintainer PRs whose current head
-SHA matches the triggering workflow's exact SHA. It fetches the current PR
-again and verifies:
+`mncs-family`, whether that workflow succeeded or failed, from explicit
+`workflow_dispatch` recovery, and on a daily schedule. The scheduled pass
+re-evaluates every open maintainer PR, so a missed event or later App
+configuration does not require a person to restart publication. When App
+credentials are available, a required check that is still pending or has
+failed is recorded as ineligible; a later completion or daily pass evaluates
+the current exact PR head again. It does not use `pull_request_target`: public
+repositories can block that event before a job starts. A CI-triggered run
+selects only open maintainer PRs whose current head SHA matches the triggering
+workflow's exact SHA. It fetches the current PR again and verifies:
 
 - exact head SHA and complete base→head diff;
 - exact maintainer App/repository/branch provenance (labels are supplemental);
@@ -211,7 +213,11 @@ again and verifies:
 
 A changed head invalidates the prior decision. The finalizer updates the PR's
 machine-readable provenance with the actual gate result before it can request
-GitHub auto-merge. Required checks and GitHub branch protection remain
+GitHub auto-merge. It re-evaluates every promotion gate after recording the
+decision, and cancels an existing auto-merge request when a later evaluation
+becomes ineligible. App-authored provenance remains mandatory;
+legacy human-authored journal PRs must be regenerated through the App-backed
+producer rather than granted an exception. Required checks and GitHub branch
 independent mechanical authority; model/heuristic output never substitutes for
 them.
 
@@ -226,12 +232,13 @@ python -m unittest discover -s tests -t . -v
 
 Tests include temporary-repository base→head diffs for clean-checkout PRs,
 forged/reused maintainer branches, old-entry modification/deletion, accepted
-routine mutations, unknown mergeability, pending/missing checks, requested
-changes/holds, changed heads, editor-draft provenance, source outage/partial
-states, delayed pagination and pagination-cap failures, source inventory
-coverage, empty-repository receipts, read/write token separation, and
-finalizer provenance. Site and mirror checks remain independent of the
-journal package tests.
+routine mutations, unknown mergeability, pending/missing checks, required App
+identity, complete check/status pagination and pagination-cap failures,
+closed/draft PRs, requested changes/holds, changed heads, cancellation of stale
+auto-merge requests, editor-draft provenance, source outage/partial states,
+source inventory coverage, empty-repository receipts, read/write token
+separation, and finalizer retrigger recovery. Site and mirror checks remain
+independent of the journal package tests.
 
 Pages upload artifacts include the GitHub Actions run attempt in their names;
 the deploy step selects the same attempt-specific artifact. Retrying a failed

@@ -162,53 +162,122 @@ def main(argv: list[str] | None = None) -> int:
         detail = eligibility.to_dict()
         detail["head_sha"] = head_sha
         should_enable_auto_merge = eligibility.eligible
-        if eligibility.eligible:
-            latest = client.pull_status(config.owner, config.atlas_repo, args.pr_number)
-            latest_head = latest.get("head") if isinstance(latest.get("head"), dict) else {}
-            latest_base = latest.get("base") if isinstance(latest.get("base"), dict) else {}
-            if str(latest_head.get("sha") or "") != head_sha or (base_sha and str(latest_base.get("sha") or "") != base_sha):
-                detail["eligible"] = False
-                detail["reasons"] = [*detail.get("reasons", []), "PR head or base changed before auto-merge was requested"]
-                detail["enabled"] = False
-                should_enable_auto_merge = False
-        else:
+        latest = client.pull_status(config.owner, config.atlas_repo, args.pr_number)
+        auto_merge_active = isinstance(latest.get("auto_merge"), dict)
+        operational_error = False
+        if not should_enable_auto_merge:
             detail["enabled"] = False
-        body = str(pull.get("body") or "")
-        marker = "### Independent Journal Finalizer"
-        body = body.split(marker, 1)[0].rstrip() + f"\n\n{marker}\n\n- Head SHA: `{head_sha}`\n- Complete base→head diff: `{path_check.allowed}`\n- Automatic promotion eligible: `{detail['eligible']}`\n- Reasons: {('; '.join(detail.get('reasons', [])) or 'none')}\n"
-        updated = client.update_pull_request(
-            config.owner,
-            config.atlas_repo,
-            args.pr_number,
-            title=str(pull.get("title") or "journal"),
-            body=body,
-        )
-        if not isinstance(updated, dict) or updated.get("number") != args.pr_number:
+            if auto_merge_active and str(latest.get("state") or "").lower() == "open":
+                disabled, message = client.disable_auto_merge(str(pull.get("node_id") or ""))
+                detail["auto_merge_action"] = "disabled" if disabled else "disable-failed"
+                detail["auto_merge_message"] = message
+                operational_error = not disabled
+
+        def record_decision() -> bool:
+            nonlocal detail
+            current_pull = client.pull_status(config.owner, config.atlas_repo, args.pr_number)
+            body = str(current_pull.get("body") or pull.get("body") or "")
+            marker = "### Independent Journal Finalizer"
+            body = body.split(marker, 1)[0].rstrip() + (
+                f"\n\n{marker}\n\n- Head SHA: `{head_sha}`"
+                f"\n- Complete base→head diff: `{path_check.allowed}`"
+                f"\n- Automatic promotion eligible: `{detail['eligible']}`"
+                f"\n- Reasons: {('; '.join(detail.get('reasons', [])) or 'none')}\n"
+            )
+            if detail.get("auto_merge_action"):
+                body = body.rstrip() + (
+                    f"\n- Existing auto-merge request: {detail['auto_merge_action']}"
+                    f" ({detail.get('auto_merge_message', 'no message')})\n"
+                )
+            if (detail.get("eligible") is True
+                    and detail.get("enabled") is False
+                    and detail.get("message")):
+                body = body.rstrip() + (
+                    f"\n- Auto-merge request result: failed ({detail['message']})\n"
+                )
+            updated = client.update_pull_request(
+                config.owner,
+                config.atlas_repo,
+                args.pr_number,
+                title=str(current_pull.get("title") or pull.get("title") or "journal"),
+                body=body,
+            )
+            return isinstance(updated, dict) and updated.get("number") == args.pr_number
+
+        if not record_decision():
             print(json.dumps({
                 **detail,
                 "operational_error": "GitHub did not confirm the finalizer decision update",
             }, indent=2))
             return 2
-        operational_error = False
+
         if should_enable_auto_merge:
-            enabled, message = client.enable_auto_merge(str(pull.get("node_id") or ""))
-            detail["enabled"] = enabled
-            detail["message"] = message
-            operational_error = not enabled
-            if operational_error:
-                body = body.rstrip() + f"\n- Auto-merge request result: failed ({message})\n"
-                try:
-                    retry_update = client.update_pull_request(
-                        config.owner,
-                        config.atlas_repo,
-                        args.pr_number,
-                        title=str(pull.get("title") or "journal"),
-                        body=body,
-                    )
-                except Exception:
-                    retry_update = None
-                if not isinstance(retry_update, dict) or retry_update.get("number") != args.pr_number:
+            # The decision-body update is a separate GitHub mutation. Re-read
+            # every independent gate afterward so a delayed finalizer cannot
+            # promote based on checks observed before it wrote its decision.
+            confirmation = evaluate_github_promotion(
+                client,
+                config,
+                pull,
+                path_check=path_check,
+                validation_ok=True,
+                ambiguity=False,
+                expected_head_sha=args.expected_head_sha,
+            )
+            detail = confirmation.to_dict()
+            detail["head_sha"] = head_sha
+            latest = client.pull_status(config.owner, config.atlas_repo, args.pr_number)
+            latest_head = latest.get("head") if isinstance(latest.get("head"), dict) else {}
+            latest_base = latest.get("base") if isinstance(latest.get("base"), dict) else {}
+            latest_labels = {
+                str(label.get("name") or "").lower()
+                for label in (latest.get("labels") or []) if isinstance(label, dict)
+            }
+            late_reasons: list[str] = list(confirmation.reasons)
+            if str(latest_head.get("sha") or "") != head_sha:
+                late_reasons.append("PR head changed before auto-merge was requested")
+            if base_sha and str(latest_base.get("sha") or "") != base_sha:
+                late_reasons.append("PR base changed before auto-merge was requested")
+            if str(latest.get("state") or "").lower() != "open":
+                late_reasons.append("pull request is no longer open")
+            if latest.get("draft") is not False:
+                late_reasons.append("pull request draft state is no longer confirmed as ready")
+            if latest.get("mergeable_state") != "clean":
+                late_reasons.append("PR mergeable state changed before auto-merge was requested")
+            if latest_labels.intersection({"human-hold", "journal-maintainer:hold", "hold"}):
+                late_reasons.append("human hold appeared before auto-merge was requested")
+            late_reviews = client.pull_reviews(config.owner, config.atlas_repo, args.pr_number)
+            if any(
+                str(review.get("state") or "").upper() == "CHANGES_REQUESTED"
+                for review in late_reviews if isinstance(review, dict)
+            ):
+                late_reasons.append("human review requested changes before auto-merge was requested")
+            if late_reasons:
+                detail["eligible"] = False
+                detail["enabled"] = False
+                detail["reasons"] = list(dict.fromkeys([*detail.get("reasons", []), *late_reasons]))
+                should_enable_auto_merge = False
+                if isinstance(latest.get("auto_merge"), dict):
+                    disabled, message = client.disable_auto_merge(str(pull.get("node_id") or ""))
+                    detail["auto_merge_action"] = "disabled" if disabled else "disable-failed"
+                    detail["auto_merge_message"] = message
+                    operational_error = operational_error or not disabled
+                if not record_decision():
+                    detail["decision_record_update"] = "late ineligibility could not be recorded on the PR"
+                    operational_error = True
+
+        if should_enable_auto_merge:
+            if isinstance(latest.get("auto_merge"), dict):
+                detail["enabled"] = True
+                detail["message"] = "auto-merge was already enabled for this eligible head"
+            else:
+                enabled, message = client.enable_auto_merge(str(pull.get("node_id") or ""))
+                detail["enabled"] = enabled
+                detail["message"] = message
+                operational_error = operational_error or not enabled
+                if not enabled and not record_decision():
                     detail["decision_record_update"] = "auto-merge failure could not be recorded on the PR"
+                    operational_error = True
         print(json.dumps(detail, indent=2))
         if operational_error:
             return 2

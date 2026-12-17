@@ -5,6 +5,8 @@ on:
     workflows: ["Atlas CI", "mncs-family"]
     types: [completed]
   workflow_dispatch:
+  schedule:
+    - cron: "17 23 * * *"
 
 permissions:
   contents: read
@@ -80,6 +82,9 @@ jobs:
           import json, os, sys
           expected = os.environ.get("EXPECTED_SHA", "")
           rows = json.load(sys.stdin)
+          if len(rows) >= 1000:
+              print("Open pull request discovery reached its 1000-result bound; completeness is unknown.", file=sys.stderr)
+              raise SystemExit(2)
           for row in rows:
               if (str(row.get("headRefName", "")).startswith("journal/maintainer/")
                       and (not expected or row.get("headRefOid") == expected)):

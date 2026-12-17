@@ -19,6 +19,9 @@ Fetcher = Callable[..., Any]
 
 
 class GitHubClient:
+    CHECK_RUNS_MAX_PAGES = 20
+    STATUS_MAX_PAGES = 20
+
     def __init__(
         self,
         token: str | None,
@@ -160,15 +163,68 @@ class GitHubClient:
             f"/repos/{quote(owner)}/{quote(repo)}/pulls/{number}/reviews", {"per_page": "100"}, max_pages=3
         )
 
+    def _paged_envelope(
+        self,
+        path: str,
+        collection: str,
+        *,
+        max_pages: int,
+    ) -> tuple[JsonObject, list[JsonObject]]:
+        """Read a bounded GitHub list envelope without accepting truncation."""
+        per_page = 100
+        records: list[JsonObject] = []
+        expected_total: int | None = None
+        final_response: JsonObject | None = None
+        for page in range(1, max_pages + 1):
+            data = self.get(path, {"per_page": str(per_page), "page": str(page)})
+            if not isinstance(data, dict):
+                raise HttpError("INVALID_RESPONSE", f"expected a paged object from {path}")
+            total = data.get("total_count")
+            batch = data.get(collection)
+            if type(total) is not int or total < 0:
+                raise HttpError("INVALID_RESPONSE", f"{path} has no valid total_count")
+            if not isinstance(batch, list) or any(not isinstance(item, dict) for item in batch):
+                raise HttpError("INVALID_RESPONSE", f"{path} has an invalid {collection} list")
+            if expected_total is None:
+                expected_total = total
+            elif total != expected_total:
+                raise HttpError(
+                    "PAGINATION_CHANGED",
+                    f"{path} changed while its {collection} pages were being read",
+                )
+            records.extend(batch)
+            final_response = data
+            if len(records) == expected_total:
+                break
+            if len(records) > expected_total or len(batch) < per_page:
+                raise HttpError(
+                    "PAGINATION_INCOMPLETE",
+                    f"{path} returned {len(records)} of {expected_total} {collection}",
+                )
+            if page == max_pages:
+                raise HttpError(
+                    "PAGINATION_LIMIT",
+                    f"{path} exceeded the configured {max_pages}-page {collection} limit",
+                )
+        if final_response is None or len(records) != expected_total:
+            raise HttpError("PAGINATION_INCOMPLETE", f"{path} returned an incomplete {collection} list")
+        return final_response, records
+
     def check_runs(self, owner: str, repo: str, ref: str) -> list[JsonObject]:
-        data = self.get(f"/repos/{quote(owner)}/{quote(repo)}/commits/{quote(ref)}/check-runs", {"per_page": "100"})
-        if not isinstance(data, dict):
-            return []
-        return [item for item in (data.get("check_runs") or []) if isinstance(item, dict)]
+        _, records = self._paged_envelope(
+            f"/repos/{quote(owner)}/{quote(repo)}/commits/{quote(ref)}/check-runs",
+            "check_runs",
+            max_pages=self.CHECK_RUNS_MAX_PAGES,
+        )
+        return records
 
     def combined_status(self, owner: str, repo: str, ref: str) -> JsonObject:
-        data = self.get(f"/repos/{quote(owner)}/{quote(repo)}/commits/{quote(ref)}/status")
-        return data if isinstance(data, dict) else {}
+        response, records = self._paged_envelope(
+            f"/repos/{quote(owner)}/{quote(repo)}/commits/{quote(ref)}/status",
+            "statuses",
+            max_pages=self.STATUS_MAX_PAGES,
+        )
+        return {**response, "statuses": records}
 
     def branch_protection(self, owner: str, repo: str, branch: str) -> JsonObject:
         data = self.get(f"/repos/{quote(owner)}/{quote(repo)}/branches/{quote(branch)}/protection")
@@ -242,6 +298,34 @@ class GitHubClient:
         if not isinstance(enabled_at, str) or not enabled_at:
             return False, "GitHub did not confirm that auto-merge was enabled"
         return True, "auto-merge enabled"
+
+    def disable_auto_merge(self, node_id: str) -> tuple[bool, str]:
+        query = """
+        mutation($id: ID!) {
+          disablePullRequestAutoMerge(input: {pullRequestId: $id}) {
+            pullRequest { number autoMergeRequest { enabledAt } }
+          }
+        }
+        """
+        try:
+            data = self.graphql(query, {"id": node_id})
+        except HttpError as error:
+            return False, f"auto-merge disable mutation failed: {error}"
+        if isinstance(data, dict) and data.get("errors"):
+            messages = "; ".join(
+                str(item.get("message") or item)
+                for item in data["errors"] if isinstance(item, dict)
+            )
+            return False, messages or "auto-merge disable GraphQL errors"
+        payload = data.get("data") if isinstance(data, dict) else None
+        mutation = payload.get("disablePullRequestAutoMerge") if isinstance(payload, dict) else None
+        pull = mutation.get("pullRequest") if isinstance(mutation, dict) else None
+        if not isinstance(pull, dict) or not isinstance(pull.get("number"), int):
+            return False, "GitHub did not confirm that auto-merge was disabled"
+        request = pull.get("autoMergeRequest")
+        if isinstance(request, dict) and request.get("enabledAt"):
+            return False, "GitHub still reports an active auto-merge request"
+        return True, "auto-merge disabled"
 
     def pull_status(self, owner: str, repo: str, number: int) -> JsonObject:
         data = self.get(f"/repos/{quote(owner)}/{quote(repo)}/pulls/{number}")
