@@ -7,6 +7,36 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class WorkflowPublicationTests(unittest.TestCase):
+    def test_journal_dry_run_uses_read_only_workflow_token_without_weakening_scheduled_gate(
+        self,
+    ) -> None:
+        workflow = (ROOT / ".github/workflows/journal-maintainer.yml").read_text(
+            encoding="utf-8",
+        )
+        invocation = workflow.split("      - name: Run Journal Maintainer\n", 1)[1].split(
+            "      - name: Record no-op / provenance in the job summary\n", 1
+        )[0]
+
+        self.assertIn(
+            "MNCS_JOURNAL_READ_TOKEN: ${{ steps.family-read-token.outputs.token || secrets.MNCS_JOURNAL_READ_TOKEN || (github.event_name == 'workflow_dispatch' && inputs.dry_run && github.token) || '' }}",
+            invocation,
+        )
+        self.assertIn(
+            'if [ "${GITHUB_EVENT_NAME}" = "schedule" ] '
+            '|| [ "${{ inputs.dry_run }}" = "false" ]; then',
+            invocation,
+        )
+        self.assertIn(
+            'test -n "$MNCS_JOURNAL_READ_TOKEN" || { echo '
+            '"MNCS_JOURNAL_READ_TOKEN is required for complete family evidence collection"; exit 1; }',
+            invocation,
+        )
+        self.assertIn(
+            'test -n "$MNCS_JOURNAL_APP_TOKEN" || { echo '
+            '"MNCS_JOURNAL_APP_TOKEN is required for unattended PR creation"; exit 1; }',
+            invocation,
+        )
+
     def test_badge_updates_use_a_scoped_app_token_and_protected_pr(self) -> None:
         workflow = (ROOT / ".github/workflows/mncs-family.yml").read_text(encoding="utf-8")
         self.assertIn("actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc", workflow)

@@ -145,7 +145,7 @@ jobs:
         env:
           MNCS_JOURNAL_APP_TOKEN: ${{ steps.app-token.outputs.token || secrets.MNCS_JOURNAL_APP_TOKEN }}
           MNCS_JOURNAL_APP_SLUG: ${{ steps.app-token.outputs.app-slug || vars.MNCS_JOURNAL_APP_SLUG }}
-          MNCS_JOURNAL_READ_TOKEN: ${{ steps.family-read-token.outputs.token || secrets.MNCS_JOURNAL_READ_TOKEN }}
+          MNCS_JOURNAL_READ_TOKEN: ${{ steps.family-read-token.outputs.token || secrets.MNCS_JOURNAL_READ_TOKEN || (github.event_name == 'workflow_dispatch' && inputs.dry_run && github.token) || '' }}
           MNCS_COMMONS_URL: ${{ secrets.MNCS_COMMONS_URL }}
         run: |
           if [ "${GITHUB_EVENT_NAME}" = "schedule" ] || [ "${{ inputs.dry_run }}" = "false" ]; then
