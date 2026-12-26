@@ -1,0 +1,73 @@
+{
+  "availability": "unavailable partial complete",
+  "capabilities": "id owner kind lifecycle",
+  "check_fields": "identity contract runner surface",
+  "check_inputs": "identity contract_identity runner surface",
+  "checks": "identity contract runner state reason",
+  "columns": "id category lifecycle authority_class maturity",
+  "counts": "project_count commons_edge_count total declared_count delta_count",
+  "edge_fields": "producer consumer contract contract_revision provenance",
+  "edge_inputs": "producer_repository consumer_repository contract_identity contract_revision provenance",
+  "edge_order": "producer consumer contract",
+  "freshness_codes": [
+    0,
+    1,
+    2
+  ],
+  "generator_fields": "id owner classification",
+  "identity_fields": "id identity contract_identity capability",
+  "implementation_codes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6
+  ],
+  "implementation_roles": "primary-implementation secondary-implementation experimental-implementation integration-layer",
+  "implementation_sources": "commons-native-status store-native-status",
+  "implementations": "unknown native-canonical host-canonical native-shadow bridge-adapter experimental migration-incomplete",
+  "journal_limit": 604799000000,
+  "labels": "projects|commons edges|pressures|declared checks|deltas",
+  "lifecycle_codes": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "lifecycles": "unknown active incubating experimental orientation deprecated retired historical",
+  "metrics": "ecosystem.projects relationships.commons_edges pressures.listed verification.declared_checks movement.deltas",
+  "movement": "changed_capabilities added_contracts removed_contracts",
+  "pressure_fields": "capability domain severity",
+  "pressure_limit": 100,
+  "project_fields": "category role",
+  "reason_codes": [
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    0,
+    3
+  ],
+  "registry_counts": "projects capabilities edges decisions",
+  "registry_groups": "category id",
+  "registry_labels": "project_count capability_count edge_count decision_count",
+  "search": "id name category lifecycle authority_class",
+  "sources": "id path content_sha256 status",
+  "status_fields": "authority_class maturity",
+  "verdicts": "UNKNOWN PASS FAIL",
+  "verification_codes": [
+    0,
+    1,
+    2,
+    0
+  ],
+  "verification_sources": "commons-verification store-verification"
+}

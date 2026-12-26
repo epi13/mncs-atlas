@@ -80,3 +80,25 @@ The existing offline site builder remains independent. Its optional
 `MNCS_ATLAS_NATIVE_RULES` adapter requires a Language CLI supporting
 `call --args-json --no-cache`. It passes bounded integers directly without
 writing argument files.
+
+## Verified Alpine toolchain
+
+The Alpine 3.25.1 x86_64 lab guest ran the offline application with musl
+Language CLI SHA-256
+`b91ae8cd492c8161db91687138b746761fda45c86f1a59caf99b3461bc1a16cb`
+and the library directory from mncs-stdlib
+`093c32bb2c234778ec947f186c616d236bda519e`. Use that pair for replay.
+The earlier guest library lacked byte_cursor and byte_writer. The later
+`ee07504` revision requires a compiler with the generic slice repair.
+
+For the website, Python 3 and the same guest CLI can reproduce the two
+dashboard artifacts and exercise the live policy from the Atlas checkout.
+
+```sh
+python3 scripts/build_projection.py "$MNCS" --check
+MNCS_ATLAS_NATIVE_RULES="$MNCS" python3 -m unittest tests.test_native_policy
+python3 -m http.server 8080 --bind 127.0.0.1 --directory site
+```
+
+The HTTP command is a local test server. Browser WASM runs on the viewing
+device. The standalone offline application needs neither Python nor HTTP.

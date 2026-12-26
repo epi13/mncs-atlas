@@ -1,0 +1,79 @@
+mncs 0.18;
+
+module mncs_atlas.projection_policy;
+
+// Availability: 0 unavailable, 1 partial, 2 complete. This says only
+// which inputs were readable, and cannot establish their currency.
+fn freshness(readable: i64, total: i64) -> (result: i64) {
+    if total <= 0 || readable <= 0 || readable > total { return 0; }
+    if readable == total { return 2; }
+    return 1;
+}
+
+// The host decodes the owning verifier's explicit verdict as
+// 1 PASS, 2 FAIL, or 0 UNKNOWN. Other codes cannot establish a result.
+fn verification(declared: i64) -> (result: i64) {
+    if declared == 1 || declared == 2 { return declared; }
+    return 0;
+}
+
+// Declared lifecycle states use codes 1 through 7, with 0 UNKNOWN.
+fn lifecycle(declared: i64) -> (result: i64) {
+    if declared >= 1 && declared <= 7 { return declared; }
+    return 0;
+}
+
+// Declared implementation states are codes 1 through 6.
+// An absent or unrecognized declaration stays UNKNOWN.
+fn implementation(declared: i64) -> (result: i64) {
+    if declared >= 1 && declared <= 6 { return declared; }
+    return 0;
+}
+
+// UTC duration in microseconds, inclusive of the last second of the
+// oldest seven-day period. A negative span denotes no uncovered interval.
+fn journal_window(available: i64) -> (result: i64) {
+    if available < 0 { return 0 - 1; }
+    if available > 604799000000 { return 604799000000; }
+    return available;
+}
+
+// This cap applies to the public list, never to the aggregate.
+fn pressure_limit() -> (result: i64) { return 100; }
+
+// A count has to describe the visible records. Only pressures may be capped.
+fn metric(total: i64, shown: i64, capped: i64) -> (result: i64) {
+    if total < 0 || shown < 0 || shown > total { return 0 - 1; }
+    if capped == 1 {
+        if total > pressure_limit() && shown == pressure_limit() { return total; }
+        return 0 - 1;
+    }
+    if capped != 0 || shown != total { return 0 - 1; }
+    return total;
+}
+
+// Lifecycle code -1 is the unfiltered view. Match text only in the
+// declared search fields. The DOM supplies Unicode case-folded matches.
+fn visible(state: i64, wanted: i64, matched: i64) -> (result: i64) {
+    if matched != 1 { return 0; }
+    if wanted == 0 - 1 || lifecycle(state) == wanted { return 1; }
+    return 0;
+}
+
+// CSS presentation codes: neutral, unknown, retired, active, failed.
+fn badge(state: i64) -> (result: i64) {
+    if state == 0 { return 1; }
+    if state == 1 { return 3; }
+    if state >= 5 && state <= 7 { return 2; }
+    if state == 8 { return 4; }
+    return 0;
+}
+
+// 0 absent, 1 owning verifier, 2 explicit UNKNOWN, 3 declaration only.
+// Invalid or future verdicts do not suppress evidence of a declaration.
+fn verification_reason(verdict: i64, declared: i64) -> (result: i64) {
+    if verification(verdict) != 0 { return 1; }
+    if verdict == 0 { return 2; }
+    if declared == 1 { return 3; }
+    return 0;
+}

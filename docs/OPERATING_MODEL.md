@@ -190,7 +190,7 @@ Dashboard semantics: the dashboard (`dashboard.html`, data in `dashboard.json`) 
 
 ## Bounded MNCS projection and journal policy
 
-`mncs/atlas_projection_policy.mncs` implements source availability,
+`mncs/mncs_atlas/projection_policy.mncs` implements source availability,
 owning-verifier status, declared lifecycle and implementation classification,
 and the seven-day journal window as executable MNCS functions. The Python host decodes
 the existing JSON vocabulary, formats explanations, and converts timestamps.
@@ -205,8 +205,39 @@ MNCS_ATLAS_NATIVE_RULES=/path/to/mncs python -m unittest tests.test_projector te
 
 The same environment selection applies to journal preparation, the refresh
 controller and the ambient Atlas renderer when its provider allows that
-runtime. A selected execution error fails the operation. The existing offline
-Python implementation is retained for dependency-free site and journal
-builds, and the cross-route test requires identical projection bytes and
-valid journal periods. Full native cutover remains subject to the independent
-runtime and reproducibility gates.
+runtime. A selected execution error fails the operation. The offline route consumes the finite tables materialized by
+`mncs/atlas_projection_plan.mncs`. When a live runtime is selected, the
+adapter checks its classification against the compiled table. This keeps the
+published projections usable without an installed compiler.
+
+### Regeneration
+
+Use the Language CLI built from the revision in `mncs/mncs-language.lock.json`.
+From the repository root, with `MNCS` set to the executable, run
+
+```sh
+python scripts/build_projection.py "$MNCS"
+python scripts/sync_pages_root.py
+python scripts/build_projection.py "$MNCS" --check
+python scripts/mncs-project-check.py --output /tmp/atlas-check.json
+```
+
+The build calls the typed MNCS plan and executes the scalar corpus through
+the portable WASM backend. CI compares both resulting assets byte for byte.
+Keep the plan record separate from the scalar browser module. A combined
+record-returning module failed independent WebAssembly validation with the
+tested compiler. The production homepage has its own locked streaming model.
+
+The plan declares the field mappings, stable key order, verification and
+implementation sources, registry implementation roles, report columns,
+search fields, metric labels and limits. The dashboard invokes the scalar
+module for count consistency, availability, filtering, badges and state
+normalization. If the module or projection is invalid, the interactive view
+stays hidden and the page links to the machine document. With scripting
+disabled the generated static table remains available.
+
+Python still reads heterogeneous workspace files, joins and sorts records,
+validates and hashes JSON, escapes HTML and writes the artifacts. JavaScript
+performs browser I/O, Unicode string matching, DOM updates and event handling.
+The plan and dashboard are descriptive. No display decision establishes
+authority, conformance or evidence currency.
