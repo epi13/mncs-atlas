@@ -92,7 +92,7 @@ def _read_json_dir(
 
 
 def _default_roots(atlas_root: Path) -> tuple[Path, Path | None, Path | None]:
-    workspace_default = _workspace_parent(atlas_root)
+    workspace_default = _owning_checkout(atlas_root).parent
     workspace = Path(os.environ.get("MNCS_WORKSPACE_ROOT", workspace_default)).resolve()
     commons = Path(os.environ.get("MNCS_COMMONS_ROOT", workspace / "MNCS-Commons"))
     store = Path(os.environ.get("MNCS_STORE_ROOT", workspace / "mncs-store"))
@@ -103,8 +103,8 @@ def _default_roots(atlas_root: Path) -> tuple[Path, Path | None, Path | None]:
     )
 
 
-def _workspace_parent(atlas_root: Path) -> Path:
-    """Resolve the Projects workspace for both primary and linked checkouts.
+def _owning_checkout(atlas_root: Path) -> Path:
+    """Resolve the owning checkout for both primary and linked checkouts.
 
     A linked worktree lives below ``.worktrees`` and therefore cannot use its
     immediate parent as the family workspace. The one-line ``.git`` pointer
@@ -125,16 +125,18 @@ def _workspace_parent(atlas_root: Path) -> Path:
             common_git_dir = worktrees_dir.parent
             checkout = common_git_dir.parent
             if worktrees_dir.name == "worktrees" and common_git_dir.name == ".git":
-                return checkout.parent
-    return atlas_root.parent
+                return checkout
+    return atlas_root
 
 
-def _workspace_manifests(workspace: Path) -> Source:
+def _workspace_manifests(workspace: Path, atlas_root: Path) -> Source:
     """Discover sibling repository manifests without recursion.
 
     Top-level directories only, sorted by name: deterministic and bounded.
     A manifest that fails to parse is reported invalid; the repository is
     still listed as observed so the dashboard never hides it silently.
+    For the owning Atlas checkout, observe the selected linked worktree's
+    manifest, since the primary checkout may be on an older branch.
     """
     entries: list[dict[str, Any]] = []
     digest = hashlib.sha256()
@@ -144,8 +146,10 @@ def _workspace_manifests(workspace: Path) -> Source:
         return Source(
             "workspace-manifests", workspace.name, None, "invalid", f"unlistable: {error}"
         )
+    atlas_checkout = _owning_checkout(atlas_root)
     for candidate in candidates:
-        manifest = candidate / ".mncs" / "project.json"
+        checkout = atlas_root if candidate.resolve() == atlas_checkout else candidate
+        manifest = checkout / ".mncs" / "project.json"
         try:
             raw = manifest.read_bytes()
         except OSError:
@@ -247,7 +251,7 @@ def discover(
             "mncs-atlas/registry/compiled.json",
         )
     )
-    push(_workspace_manifests(workspace))
+    push(_workspace_manifests(workspace, atlas))
     if commons is not None:
         family = commons / "family"
         push(

@@ -187,3 +187,26 @@ GitHub Pages publishes the static mirror
 - **Scheduling:** `python scripts/atlas_refresh.py --install-schedule` installs a user-level systemd timer (default Monday 07:13 local, configurable via `--cadence`); `--schedule-status` and `--uninstall-schedule` manage it. The scheduler is a host effect: it triggers the controller, it is not Atlas semantics. The timer is a legacy/offline fallback: ambient projection reconciliation owns dashboard freshness during normal MNCS sessions (see `.mncs/projections.json`), and the manual controller stays for offline use.
 
 Dashboard semantics: the dashboard (`dashboard.html`, data in `dashboard.json`) is a deterministic projection of observed state with provenance (source content identities, projector identity, observed epoch, availability). Availability (`complete`/`partial`/`unavailable`) reports what was readable at render time; it never asserts currency. Currency (current/stale) is an ambient reconciliation verdict, not a dashboard field. Missing evidence renders as UNKNOWN, never PASS. Authority, maturity, lifecycle, and implementation status stay separate concepts. The Development Journal is not a dashboard input: it interprets significant changes after the fact, and routine journal runs consume already-derived state rather than rediscovering the family.
+
+## Bounded MNCS projection and journal policy
+
+`mncs/atlas_projection_policy.mncs` implements source availability,
+owning-verifier status, declared lifecycle and implementation classification,
+and the seven-day journal window as executable MNCS functions. The Python host decodes
+the existing JSON vocabulary, formats explanations, and converts timestamps.
+The scalar ABI is exercised through `mncs call`.
+
+Select native execution explicitly with a current compatible compiler:
+
+```bash
+MNCS_ATLAS_NATIVE_RULES=/path/to/mncs python -m projector project --check
+MNCS_ATLAS_NATIVE_RULES=/path/to/mncs python -m unittest tests.test_projector tests.test_checkpoint tests.test_native_policy -q
+```
+
+The same environment selection applies to journal preparation, the refresh
+controller and the ambient Atlas renderer when its provider allows that
+runtime. A selected execution error fails the operation. The existing offline
+Python implementation is retained for dependency-free site and journal
+builds, and the cross-route test requires identical projection bytes and
+valid journal periods. Full native cutover remains subject to the independent
+runtime and reproducibility gates.
