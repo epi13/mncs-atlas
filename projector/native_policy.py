@@ -8,6 +8,7 @@ The dependency-free Python path remains available for offline site builders.
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
 import os
 import subprocess
@@ -15,6 +16,7 @@ from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "mncs" / "mncs_atlas" / "projection_policy.mncs"
 MODULE = "mncs_atlas.projection_policy"
+PIPELINE = json.loads((SOURCE.parents[1] / "pipeline-plan.json").read_text(encoding="utf-8"))
 PLAN = json.loads((SOURCE.parents[2] / "site/assets/projection-plan.json").read_text(encoding="utf-8"))
 
 
@@ -22,6 +24,12 @@ def native_policy(function: str, *arguments: int) -> int | None:
     binary = os.environ.get("MNCS_ATLAS_NATIVE_RULES")
     if not binary:
         return None
+    return _call(binary, function, arguments)
+
+
+@lru_cache(maxsize=256)
+def _call(binary: str, function: str, arguments: tuple[int, ...]) -> int:
+    """Reuse identical pure calls within a command, never caching an error."""
     typed = [
         {"integer": {"value": argument, "type": {"bits": 64, "signed": True}}}
         for argument in arguments
@@ -55,8 +63,17 @@ def native_policy(function: str, *arguments: int) -> int | None:
 
 def decision(function: str, index: int, *arguments: int) -> int:
     """Use the compiled finite plan, checking a selected live execution against it."""
-    expected = PLAN[function + "_codes"][index]
+    key = function + "_codes"
+    expected = (PIPELINE if key in PIPELINE else PLAN)[key][index]
     live = native_policy("verification_reason" if function == "reason" else function, *arguments)
     if live is not None and live != expected:
         raise RuntimeError("MNCS projection plan disagrees with runtime for " + function)
     return expected if live is None else live
+
+
+def binary_decision(function: str, *facts: bool) -> int:
+    """Pack boolean observations in the MNCS function's argument order."""
+    index = 0
+    for fact in facts:
+        index = index * 2 + int(fact)
+    return decision(function, index, *map(int, facts))

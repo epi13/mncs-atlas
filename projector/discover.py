@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .native_policy import PIPELINE, binary_decision
+
 
 @dataclass
 class Source:
@@ -129,7 +131,7 @@ def _owning_checkout(atlas_root: Path) -> Path:
     return atlas_root
 
 
-def _workspace_manifests(workspace: Path, atlas_root: Path) -> Source:
+def _workspace_manifests(workspace: Path, atlas_root: Path, relative: str = ".mncs/project.json") -> Source:
     """Discover sibling repository manifests without recursion.
 
     Top-level directories only, sorted by name: deterministic and bounded.
@@ -149,46 +151,29 @@ def _workspace_manifests(workspace: Path, atlas_root: Path) -> Source:
     atlas_checkout = _owning_checkout(atlas_root)
     for candidate in candidates:
         checkout = atlas_root if candidate.resolve() == atlas_checkout else candidate
-        manifest = checkout / ".mncs" / "project.json"
+        manifest = checkout / relative
         try:
             raw = manifest.read_bytes()
         except OSError:
             continue
         digest.update(candidate.name.encode("utf-8"))
         digest.update(raw)
+        error = None
         try:
             payload = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
-            entries.append(
-                {
-                    "checkout": candidate.name,
-                    "status": "invalid",
-                    "reason": f"unparseable manifest: {error}",
-                    "manifest": None,
-                }
-            )
-            continue
-        if not isinstance(payload, dict):
-            entries.append(
-                {
-                    "checkout": candidate.name,
-                    "status": "invalid",
-                    "reason": "manifest is not a JSON object",
-                    "manifest": None,
-                }
-            )
-            continue
-        entries.append(
-            {
-                "checkout": candidate.name,
-                "status": "present",
-                "reason": "repository-owned manifest",
-                "manifest": payload,
-            }
-        )
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            error, payload = str(exc), None
+        code = binary_decision("manifest", True, error is None, isinstance(payload, dict))
+        entries.append({
+            "checkout": candidate.name,
+            "status": "present" if code == 3 else "invalid",
+            "reason": ("missing", f"unparseable manifest: {error}", "manifest is not a JSON object",
+                       "repository-owned manifest")[code],
+            "manifest": payload if code == 3 else None,
+        })
     return Source(
         "workspace-manifests",
-        f"{workspace.name}/*/.mncs/project.json",
+        f"{workspace.name}/*/{relative}",
         digest.hexdigest(),
         "present",
         f"{len(entries)} manifests discovered",
@@ -196,15 +181,9 @@ def _workspace_manifests(workspace: Path, atlas_root: Path) -> Source:
     )
 
 
-def _journal_head(atlas_root: Path) -> Source:
-    events = atlas_root / "journal-events"
-    entries: list[str] = []
-    if events.is_dir():
-        entries = sorted(
-            path.name
-            for path in events.iterdir()
-            if path.is_file() and path.name.startswith("je-") and path.name.endswith(".json")
-        )
+def journal_head(names) -> Source:
+    entries = sorted(name for name in names if isinstance(name, str)
+                     and name.startswith("je-") and name.endswith(".json"))
     digest = hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
     latest = entries[-1] if entries else None
     return Source(
@@ -236,102 +215,23 @@ def discover(
         commons_root=commons,
         store_root=store,
     )
-    push = bundle.sources.append
-    push(
-        _read_json_file(
-            atlas / "registry" / "project-catalog.json",
-            "atlas-catalog",
-            "mncs-atlas/registry/project-catalog.json",
-        )
-    )
-    push(
-        _read_json_file(
-            atlas / "registry" / "compiled.json",
-            "atlas-compiled",
-            "mncs-atlas/registry/compiled.json",
-        )
-    )
-    push(_workspace_manifests(workspace, atlas))
-    if commons is not None:
-        family = commons / "family"
-        push(
-            _read_json_file(
-                family / "participation-v1.json",
-                "commons-participation",
-                "MNCS-Commons/family/participation-v1.json",
-            )
-        )
-        push(
-            _read_json_file(
-                family / "architecture-model-v1.json",
-                "commons-architecture",
-                "MNCS-Commons/family/architecture-model-v1.json",
-            )
-        )
-        push(
-            _read_json_file(
-                family / "semantic-edges-v1.json",
-                "commons-edges",
-                "MNCS-Commons/family/semantic-edges-v1.json",
-            )
-        )
-        push(
-            _read_json_file(
-                family / "architecture-delta-history-v1.json",
-                "commons-deltas",
-                "MNCS-Commons/family/architecture-delta-history-v1.json",
-            )
-        )
-        push(
-            _read_json_file(
-                commons / "family-verification-checks-v1.json",
-                "commons-verification",
-                "MNCS-Commons/family-verification-checks-v1.json",
-            )
-        )
-        push(
-            _read_json_file(
-                commons / "native-userland-status.json",
-                "commons-native-status",
-                "MNCS-Commons/native-userland-status.json",
-            )
-        )
-        push(
-            _read_json_dir(
-                commons / "pressures" / "records", "commons-pressures", "MNCS-Commons/pressures/records"
-            )
-        )
-    else:
-        for source_id, display in (
-            ("commons-participation", "MNCS-Commons/family/participation-v1.json"),
-            ("commons-architecture", "MNCS-Commons/family/architecture-model-v1.json"),
-            ("commons-edges", "MNCS-Commons/family/semantic-edges-v1.json"),
-            ("commons-deltas", "MNCS-Commons/family/architecture-delta-history-v1.json"),
-            ("commons-verification", "MNCS-Commons/family-verification-checks-v1.json"),
-            ("commons-native-status", "MNCS-Commons/native-userland-status.json"),
-            ("commons-pressures", "MNCS-Commons/pressures/records"),
-        ):
-            push(Source(source_id, display, None, "missing", "commons checkout not found"))
-    if store is not None:
-        push(
-            _read_json_file(
-                store / "family-verification-checks-v1.json",
-                "store-verification",
-                "mncs-store/family-verification-checks-v1.json",
-            )
-        )
-        push(
-            _read_json_file(
-                store / "native-userland-status.json",
-                "store-native-status",
-                "mncs-store/native-userland-status.json",
-            )
-        )
-    else:
-        for source_id, display in (
-            ("store-verification", "mncs-store/family-verification-checks-v1.json"),
-            ("store-native-status", "mncs-store/native-userland-status.json"),
-        ):
-            push(Source(source_id, display, None, "missing", "store checkout not found"))
-    push(_journal_head(atlas))
+    roots = {"mncs-atlas": atlas, "MNCS-Commons": commons, "mncs-store": store}
+    for spec in PIPELINE["inputs"]:
+        repo, relative, name = spec["repo"], spec["path"], spec["id"]
+        if Path(relative).is_absolute() or ".." in Path(relative).parts:
+            raise ValueError("input outside declared repository")
+        if repo == "*":
+            bundle.sources.append(_workspace_manifests(workspace, atlas, relative))
+            continue
+        display = f"{repo}/{relative}"
+        root = roots[repo]
+        if root is None:
+            source = Source(name, display, None, "missing", name.split("-")[0] + " checkout not found")
+        elif spec["slot"] == "journal":
+            events = root / relative
+            source = journal_head(path.name for path in events.iterdir() if path.is_file()) if events.is_dir() else journal_head(())
+        else:
+            reader = {"json": _read_json_file, "json-dir": _read_json_dir}[spec["format"]]
+            source = reader(root / relative, name, display)
+        bundle.sources.append(source)
     return bundle

@@ -57,10 +57,14 @@ def cmd_project(output: Path | None, check: bool, root: Path) -> int:
     }
     print(json.dumps(status, indent=2, sort_keys=True))
     if check:
-        return 0 if changed else 0
+        return 0
     data = envelope(clean)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_bytes(envelope_bytes(data))
+    if not verify_envelope(data):
+        raise ValueError("public fields differ from the hashed projection")
+    content = envelope_bytes(data)
+    if not target.is_file() or target.read_bytes() != content:
+        target.write_bytes(content)
     refresh_noscript(root / DASHBOARD_HTML, clean)
     return 0
 

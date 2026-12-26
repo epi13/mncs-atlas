@@ -14,41 +14,12 @@ ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 CANONICAL_URL = "https://epi13.github.io/mncs-atlas/"
 
-MIRROR_PATHS = (
-    "index.html",
-    "experimental-atlas.html",
-    "registry.html",
-    "dashboard.html",
-    "404.html",
-    "atlas.json",
-    "registry.json",
-    "admission.json",
-    "dashboard.json",
-    "robots.txt",
-    "sitemap.xml",
-    "assets/styles.css",
-    "assets/app.js",
-    "assets/dashboard.js",
-    "assets/projection-plan.json",
-    "assets/projection-policy.wasm",
-    "assets/atlas-wasm.css",
-    "assets/atlas-wasm.js",
-    "assets/atlas-json-scan.wasm",
-    "assets/atlas-json-projection.wasm",
-    "assets/atlas-wasm-manifest.json",
-    "assets/journal.css",
-    "schema/atlas.schema.json",
-    "schema/admission.schema.json",
-    "schema/registry.schema.json",
-)
-MIRROR_TREES = ("journal", "journal-events")
-MIRRORS = {SITE / relative: ROOT / relative for relative in MIRROR_PATHS}
-for _tree in MIRROR_TREES:
-    _source_root = SITE / _tree
-    if _source_root.is_dir():
-        for _source in _source_root.rglob("*"):
-            if _source.is_file():
-                MIRRORS[_source] = ROOT / _source.relative_to(SITE)
+if __package__:
+    from .sync_pages_root import MIRROR_PATHS, iter_mirrors
+else:
+    from sync_pages_root import MIRROR_PATHS, iter_mirrors
+
+MIRRORS = dict(iter_mirrors())
 
 
 class LinkCollector(HTMLParser):

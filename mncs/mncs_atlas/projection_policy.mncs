@@ -77,3 +77,71 @@ fn verification_reason(verdict: i64, declared: i64) -> (result: i64) {
     if declared == 1 { return 3; }
     return 0;
 }
+
+// Input observation facts are binary. 0 refuse, 1 unchanged, 2 local refresh,
+// 3 commit and push. Neither a dirty scope nor a failed check is overridable.
+fn publication(scoped: i64, valid: i64, changed: i64, requested: i64, attached: i64) -> (result: i64) {
+    if scoped != 1 || valid != 1 { return 0; }
+    if changed == 0 { return 1; }
+    if changed != 1 { return 0; }
+    if requested == 0 { return 2; }
+    if requested == 1 && attached == 1 { return 3; }
+    return 0;
+}
+
+// Manifest: 0 absent, 1 decode error, 2 wrong shape, 3 observed object.
+// Retain an invalid checkout for diagnostics without exposing its payload.
+fn manifest(readable: i64, parsed: i64, object: i64) -> (result: i64) {
+    if readable != 1 { return 0; }
+    if parsed != 1 { return 1; }
+    if object != 1 { return 2; }
+    return 3;
+}
+
+// Source observations: 0 missing, 1 invalid, 2 present. A failed decode
+// remains reportable. Present records must carry a digest.
+fn source_valid(status: i64, digest: i64) -> (result: i64) {
+    if status == 0 || status == 1 { return 1; }
+    if status == 2 && digest == 1 { return 1; }
+    return 0;
+}
+
+// Role order follows the compiled claim vocabulary. A retired or deprecated
+// project cannot claim canonical authority. Non-authority claims survive.
+fn claim(role: i64, lifecycle_code: i64) -> (result: i64) {
+    if role < 0 || role > 5 { return 0; }
+    if role == 0 && (lifecycle_code == 5 || lifecycle_code == 6) { return 0; }
+    return 1;
+}
+
+// Count and cap checks are shared by the browser and publication verifier.
+// Index 2 is the pressures section. All other lists must be complete.
+fn count_valid(pressures: i64, above_limit: i64, complete: i64, at_limit: i64, truncated: i64) -> (result: i64) {
+    if pressures == 1 && above_limit == 1 {
+        return select(truncated == 1 && at_limit == 1, 1, 0);
+    }
+    return select(truncated == 0 && complete == 1, 1, 0);
+}
+
+fn report_count(section: i64, total: i64, shown: i64, truncated: i64) -> (result: i64) {
+    if section < 0 || section > 4 || total < 0 || shown < 0 { return 0 - 1; }
+    let valid: i64 = count_valid(select(section == 2, 1, 0), select(total > pressure_limit(), 1, 0),
+        select(total == shown, 1, 0), select(shown == pressure_limit(), 1, 0), truncated);
+    return select(valid == 1, total, 0 - 1);
+}
+
+// Project card flags: purpose, manifest, participation and local absence.
+fn project_flags(purpose: i64, present: i64, participant: i64, observed: i64) -> (result: i64) {
+    return select(purpose == 1, 1, 0) + select(present == 1, 2, 0)
+        + select(participant == 1, 4, 0) + select(observed == 1, 0, 8);
+}
+
+// Typed homepage ABI. Target 4 appends a project/status pair. Only the
+// project and status grids accept clear. Other operations have one target.
+fn render_valid(operation: i64, target: i64) -> (result: i64) {
+    if operation == 1 { return select(target == 4, 1, 0); }
+    if operation == 2 { return select(target == 1 || target == 2, 1, 0); }
+    if operation == 3 { return select(target == 3, 1, 0); }
+    if operation >= 4 && operation <= 8 { return select(target == operation + 1, 1, 0); }
+    return 0;
+}

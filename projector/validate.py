@@ -2,7 +2,7 @@
 
 Validation is hand-rolled and dependency-free (like ``scripts/check_site.py``)
 so the controller never needs more than the standard library.  Sanitization
-is an allowlist: only scalar fields named here may reach the public
+is an allowlist: only declared project and source fields may reach the public
 artifact, which keeps machine-local paths, credentials, and conversation
 data out of Pages output by construction.
 """
@@ -12,46 +12,13 @@ from __future__ import annotations
 from typing import Any
 
 from . import PROJECTION_SCHEMA
+from .native_policy import PIPELINE, PLAN, binary_decision, decision
 
-TOP_LEVEL = (
-    "schema_version",
-    "semantic_hash",
-    "sources",
-    "freshness",
-    "ecosystem",
-    "relationships",
-    "capabilities",
-    "implementation",
-    "pressures",
-    "verification",
-    "movement",
-    "journal",
-)
-
-SOURCE_FIELDS = ("id", "path", "content_sha256", "status", "reason")
-SOURCE_STATUSES = ("present", "missing", "invalid")
-# Availability vocabulary only: a payload asserting current/stale would be
-# a currency verdict no static artifact can honestly make.
-FRESHNESS_STATUSES = ("complete", "partial", "unavailable")
-
-PROJECT_FIELDS = (
-    "id",
-    "name",
-    "category",
-    "purpose",
-    "role",
-    "lifecycle",
-    "lifecycle_reason",
-    "authority_class",
-    "authority_reason",
-    "maturity",
-    "maturity_reason",
-    "repository",
-    "dependencies",
-    "observed_in_workspace",
-    "manifest",
-    "participation",
-)
+TOP_LEVEL = PIPELINE["sections"].split()
+SOURCE_FIELDS = PIPELINE["source_fields"].split()
+SOURCE_STATUSES = PIPELINE["source_status"].split()
+FRESHNESS_STATUSES = PLAN["availability"].split()
+PROJECT_FIELDS = PIPELINE["public_projects"].split()
 
 
 def _errors_for_source(source: Any, index: int) -> list[str]:
@@ -64,9 +31,11 @@ def _errors_for_source(source: Any, index: int) -> list[str]:
             errors.append(f"{label} is missing {field}")
     if source.get("status") not in SOURCE_STATUSES:
         errors.append(f"{label}.status is invalid: {source.get('status')!r}")
-    digest = source.get("content_sha256")
-    if source.get("status") == "present" and not isinstance(digest, str):
-        errors.append(f"{label} present without a content identity")
+    else:
+        code = SOURCE_STATUSES.index(source["status"])
+        identified = int(isinstance(source.get("content_sha256"), str) and bool(source["content_sha256"]))
+        if not decision("source_valid", code * 2 + identified, code, identified):
+            errors.append(f"{label} present without a content identity")
     return errors
 
 
@@ -93,6 +62,19 @@ def validate(payload: Any) -> list[str]:
     else:
         for index, source in enumerate(sources):
             errors.extend(_errors_for_source(source, index))
+    limit = PLAN["pressure_limit"]
+    for path, key in zip(PLAN["metrics"].split(), PLAN["counts"].split(), strict=True):
+        section, field = path.split(".")
+        group = payload.get(section)
+        if not isinstance(group, dict) or not isinstance(group.get(field), list):
+            errors.append(f"{path} must be a list")
+            continue
+        total, shown = group.get(key), len(group[field])
+        capped = group.get("truncated", False)
+        if (type(total) is not int or total < 0 or type(capped) is not bool
+                or not binary_decision("count_valid", section == "pressures", total > limit,
+                                       total == shown, shown == limit, capped)):
+            errors.append(f"inconsistent {path} count")
     ecosystem = payload.get("ecosystem")
     if not isinstance(ecosystem, dict) or not isinstance(ecosystem.get("projects"), list):
         errors.append("ecosystem.projects must be a list")
@@ -100,8 +82,10 @@ def validate(payload: Any) -> list[str]:
         ids = [
             entry.get("id")
             for entry in ecosystem["projects"]
-            if isinstance(entry, dict)
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str)
         ]
+        if len(ids) != len(ecosystem["projects"]):
+            errors.append("ecosystem.projects entries require string ids")
         if len(set(ids)) != len(ids):
             errors.append("ecosystem.projects contains duplicate ids")
         if ids != sorted(ids):
@@ -133,7 +117,19 @@ def sanitize(payload: dict[str, Any]) -> dict[str, Any]:
     clean: dict[str, Any] = {}
     for field in TOP_LEVEL:
         clean[field] = _sanitize_value(payload.get(field), field)
+    for row in clean.get("sources") or []:
+        _retain(row, SOURCE_FIELDS)
+    if isinstance(clean.get("ecosystem"), dict):
+        for row in clean["ecosystem"].get("projects") or []:
+            _retain(row, PROJECT_FIELDS)
     return clean
+
+
+def _retain(row: dict, fields: list[str]) -> None:
+    if not isinstance(row, dict):
+        raise ValueError("public records must be objects")
+    for key in row.keys() - set(fields):
+        del row[key]
 
 
 def _sanitize_value(value: Any, label: str) -> Any:

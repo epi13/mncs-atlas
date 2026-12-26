@@ -31,6 +31,21 @@ def build(binary):
                  "--args-json", "[]", "--no-cache")
     (returned,) = result["call"]["returned"]
     plan = decode(returned)
+    # Bind the MNCS source order to the owning inventory. Never derive
+    # discovery paths from a guest checkout or from the dashboard data.
+    inventory = json.loads((ROOT / ".mncs/projections.json").read_text())["projections"]
+    by_id = {item["id"]: item for item in inventory}
+    inputs = by_id["mncs-atlas:dashboard"]["subjects"]
+    slots = {item["slot"]: item for item in inputs}
+    if (len(slots) != len(inputs) or inputs != by_id["mncs-atlas:dashboard-noscript"]["subjects"]
+            or set(slots) != set(plan["input_slots"].split())):
+        raise ValueError("MNCS and ambient discovery contracts disagree")
+    plan["inputs"] = [
+        dict(id=name, slot=slot, repo=slots[slot].get("repository", "mncs-atlas"),
+             path=slots[slot]["path"], format=slots[slot].get("format", "json"))
+        for slot, name in zip(plan.pop("input_slots").split(), plan.pop("input_ids").split(), strict=True)
+    ]
+    plan["outputs"] = [by_id["mncs-atlas:" + key]["output"] for key in plan["outputs"].split()]
     with tempfile.TemporaryDirectory() as directory:
         corpus = Path(directory) / "cases.json"
         cases = policy_corpus()
@@ -41,13 +56,20 @@ def build(binary):
     if len(report["cases"]) != len(cases["cases"]) or not all(
             case["expectation_met"] for case in report["cases"]):
         raise ValueError("MNCS projection policy corpus failed")
-    return {"projection-plan.json": (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode(),
-            "projection-policy.wasm": bytes.fromhex(report["artifact"]["bytes_hex"])}
+    private = {key: plan.pop(key) for key in (
+        "inputs", "outputs", "refresh_steps", "count_valid_codes", "publication_codes", "manifest_codes",
+        "source_valid_codes", "source_status", "source_fields", "public_projects", "sections",
+        "claim_roles", "claim_codes", "edge_kinds", "catalog_lifecycles")}
+    def encoded(value):
+        return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+    return {"site/assets/projection-plan.json": encoded(plan),
+            "mncs/pipeline-plan.json": encoded(private),
+            "site/assets/projection-policy.wasm": bytes.fromhex(report["artifact"]["bytes_hex"])}
 
 
 if __name__ == "__main__":
     for name, data in build(sys.argv[1]).items():
-        path = ROOT / "site/assets" / name
+        path = ROOT / name
         if "--check" in sys.argv:
             if path.read_bytes() != data:
                 sys.exit(f"stale MNCS artifact: {name}")

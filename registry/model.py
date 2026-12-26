@@ -14,6 +14,8 @@ import re
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
+from projector.native_policy import PIPELINE, PLAN, decision as policy_decision
+
 
 ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_DIR = ROOT / "registry"
@@ -22,15 +24,10 @@ MANIFEST_SCHEMA = "mncs-family.repository-manifest/v0alpha1"
 REGISTRY_SCHEMA = "mncs-atlas.family-registry/v1"
 ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 VERSION_RE = re.compile(r"^v?[0-9A-Za-z][0-9A-Za-z.+_-]*$")
-CLAIM_ROLES = {
-    "canonical-authority",
-    "primary-implementation",
-    "secondary-implementation",
-    "consumer",
-    "experimental-implementation",
-    "integration-layer",
-}
-LIFECYCLES = {"active", "incubating", "experimental", "orientation", "deprecated", "retired"}
+CLAIM_ROLES = PIPELINE["claim_roles"].split()
+EDGE_KINDS = dict(zip(CLAIM_ROLES, PIPELINE["edge_kinds"].split(), strict=True))
+LIFECYCLES = PIPELINE["catalog_lifecycles"].split()
+STATE_CODES = PLAN["lifecycles"].split()
 
 
 class RegistryError(ValueError):
@@ -468,6 +465,7 @@ def build_registry(
     capabilities: list[dict[str, Any]] = []
     capability_ids_seen: set[str] = set()
     edges: list[dict[str, Any]] = []
+    by_project = {item["id"]: item for item in projects}
     for claim in claims:
         if not isinstance(claim, dict) or not isinstance(claim.get("id"), str):
             errors.append("capability claim without an id")
@@ -499,9 +497,12 @@ def build_registry(
                 errors.append(f"capability {capability_id} references unknown project {project_id}")
             if role not in CLAIM_ROLES:
                 errors.append(f"capability {capability_id} has invalid claim role {role!r}")
-            project = next((item for item in projects if item["id"] == project_id), None)
-            if project and project["lifecycle"] in {"deprecated", "retired"} and role == "canonical-authority":
-                errors.append(f"superseded project {project_id} still claims canonical authority for {capability_id}")
+            elif project_id in by_project:
+                state = by_project[project_id]["lifecycle"]
+                lifecycle = STATE_CODES.index(state) if state in STATE_CODES else 0
+                code = CLAIM_ROLES.index(role)
+                if not policy_decision("claim", code * len(STATE_CODES) + lifecycle, code, lifecycle):
+                    errors.append(f"superseded project {project_id} still claims canonical authority for {capability_id}")
             normalized = {
                 "project": project_id,
                 "role": role,
@@ -510,14 +511,7 @@ def build_registry(
                 "note": row.get("note", ""),
             }
             normalized_rows.append(normalized)
-            kind = {
-                "canonical-authority": "canonical_for",
-                "primary-implementation": "implements",
-                "secondary-implementation": "implements",
-                "consumer": "consumes",
-                "experimental-implementation": "experiments_with",
-                "integration-layer": "integrates",
-            }.get(role, "relates_to")
+            kind = EDGE_KINDS.get(role, "relates_to") if isinstance(role, str) else "relates_to"
             edges.append(
                 _edge(
                     f"project:{project_id}",

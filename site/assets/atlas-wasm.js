@@ -263,61 +263,36 @@ function repoName(value) {
   }
 }
 
+function element(tag, cls, ...content) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  node.append(...content);
+  return node;
+}
+
 function appendProject(projects, statuses, node, view, atlasBytes) {
-  const name = readText(view, readU32(view, node + NODE.primary), atlasBytes);
-  const role = readText(view, readU32(view, node + NODE.secondary), atlasBytes);
-  const responsibility = readText(view, readU32(view, node + NODE.tertiary), atlasBytes);
-  const repository = safeRepository(readText(view, readU32(view, node + NODE.quaternary), atlasBytes));
-  const maturity = readText(view, readU32(view, node + NODE.valueText), atlasBytes);
-  const authority = readText(view, readU32(view, node + NODE.valueTextAux), atlasBytes);
-  const relationshipCount = readU64(view, node + NODE.value);
-  const maturityCode = readU64(view, node + NODE.valueAux);
-
-  const projectCard = document.createElement(repository ? "a" : "article");
-  projectCard.className = "project-card";
-  if (repository) projectCard.href = repository;
-
-  const projectType = document.createElement("span");
-  projectType.className = "project-type";
-  projectType.textContent = role;
-  const projectTitle = document.createElement("h3");
-  projectTitle.textContent = name;
-  const projectBody = document.createElement("p");
-  projectBody.textContent = responsibility;
-  const projectFooter = document.createElement("span");
-  projectFooter.className = "repo-link";
-  projectFooter.textContent = repoName(repository) + " · " + maturity + " · " +
-    relationshipCount + " mapped relation" + (relationshipCount === 1 ? "" : "s") + " ↗";
-  projectCard.append(projectType, projectTitle, projectBody, projectFooter);
-
-  const statusCard = document.createElement("article");
-  statusCard.className = "status-card";
-  const badge = document.createElement("span");
-  badge.className = "status-badge";
-  badge.dataset.maturityCode = String(maturityCode);
-  badge.textContent = maturity;
-  const statusTitle = document.createElement("h3");
-  statusTitle.textContent = name;
-  const statusBody = document.createElement("p");
-  statusBody.textContent = authority + ". " + responsibility;
-  statusCard.append(badge, statusTitle, statusBody);
-
-  projects.append(projectCard);
-  statuses.append(statusCard);
+  const text = field => readText(view, readU32(view, node + NODE[field]), atlasBytes);
+  const name = text("primary"), role = text("secondary"), responsibility = text("tertiary");
+  const repository = safeRepository(text("quaternary"));
+  const maturity = text("valueText"), authority = text("valueTextAux");
+  const count = readU64(view, node + NODE.value);
+  const footer = repoName(repository) + " · " + maturity + " · " + count +
+    " mapped relation" + (count === 1 ? "" : "s") + " ↗";
+  const project = element(repository ? "a" : "article", "project-card",
+    element("span", "project-type", role), element("h3", "", name),
+    element("p", "", responsibility), element("span", "repo-link", footer));
+  if (repository) project.href = repository;
+  const badge = element("span", "status-badge", maturity);
+  badge.dataset.maturityCode = String(readU64(view, node + NODE.valueAux));
+  projects.append(project);
+  statuses.append(element("article", "status-card", badge,
+    element("h3", "", name), element("p", "", authority + ". " + responsibility)));
 }
 
 function metric(label, value, detail, wide = false) {
-  const card = document.createElement("article");
-  card.className = "wasm-metric" + (wide ? " wasm-metric-wide" : "");
-  const heading = document.createElement("span");
-  heading.className = "wasm-metric-label";
-  heading.textContent = label;
-  const number = document.createElement("strong");
-  number.textContent = String(value);
-  const small = document.createElement("small");
-  small.textContent = detail;
-  card.append(heading, number, small);
-  return card;
+  return element("article", wide ? "wasm-metric wasm-metric-wide" : "wasm-metric",
+    element("span", "wasm-metric-label", label), element("strong", "", String(value)),
+    element("small", "", detail));
 }
 
 function renderSummary(metrics, summary, plan, view, atlasBytes, scanResult) {
@@ -331,94 +306,33 @@ function renderSummary(metrics, summary, plan, view, atlasBytes, scanResult) {
   metrics.append(metric("Operator components", readU64(view, summary + NODE.valueAux), "typed operator topology"));
 }
 
-function renderMaturity(mount, maturityNodes, view, atlasBytes) {
-  if (!mount) return;
-  mount.replaceChildren();
-  maturityNodes.forEach((node, index) => {
-    const article = document.createElement("article");
-    const kicker = document.createElement("p");
-    kicker.className = "card-kicker";
-    kicker.textContent = readText(view, readU32(view, node + NODE.primary), atlasBytes);
-    const title = document.createElement("h3");
-    title.textContent = readText(view, readU32(view, node + NODE.secondary), atlasBytes);
-    const body = document.createElement("p");
-    body.textContent = readText(view, readU32(view, node + NODE.tertiary), atlasBytes);
-    article.append(kicker, title, body);
-    mount.append(article);
-  });
+function article(kicker, title, body) {
+  return element("article", "", element("p", "card-kicker", kicker),
+    element("h3", "", title), element("p", "", body));
 }
 
-function renderContract(mount, header, resolutionNodes, ruleNodes, view, atlasBytes) {
-  if (!mount || !header) return;
-  mount.replaceChildren();
-
-  const order = document.createElement("article");
-  const orderKicker = document.createElement("p");
-  orderKicker.className = "card-kicker";
-  orderKicker.textContent = "Machine consumer contract";
-  const orderTitle = document.createElement("h3");
-  orderTitle.textContent = "Contract " + readText(view, readU32(view, header + NODE.primary), atlasBytes);
-  const orderBody = document.createElement("p");
-  orderBody.textContent = resolutionNodes.map((node) =>
-    readText(view, readU32(view, node + NODE.primary), atlasBytes)).join(" → ");
-  order.append(orderKicker, orderTitle, orderBody);
-
-  const rules = document.createElement("article");
-  const rulesKicker = document.createElement("p");
-  rulesKicker.className = "card-kicker";
-  rulesKicker.textContent = "Consumption rules";
-  const rulesTitle = document.createElement("h3");
-  rulesTitle.textContent = "Orientation remains evidence-bounded.";
-  const rulesBody = document.createElement("p");
-  rulesBody.textContent = ruleNodes.map((node) =>
-    readText(view, readU32(view, node + NODE.primary), atlasBytes)).join(" ");
-  rules.append(rulesKicker, rulesTitle, rulesBody);
-
-  const topology = document.createElement("article");
-  const topologyKicker = document.createElement("p");
-  topologyKicker.className = "card-kicker";
-  topologyKicker.textContent = "Current family state";
-  const topologyTitle = document.createElement("h3");
-  topologyTitle.textContent = "Operator topology is explicit in the typed model.";
-  const topologyBody = document.createElement("p");
-  topologyBody.textContent = "The page consumes stable relationship records and preserves owning-project authority when orientation data is incomplete or stale.";
-  topology.append(topologyKicker, topologyTitle, topologyBody);
-
-  mount.append(order, rules, topology);
-}
-
-function renderInstitutional(mount, node, view, atlasBytes) {
-  if (!mount || !node) return;
-  mount.replaceChildren();
-  const layer = document.createElement("div");
-  layer.className = "arch-layer";
+function renderDetails(elements, groups, view, bytes) {
+  const text = (node, key = "primary") => readText(view, readU32(view, node + NODE[key]), bytes);
+  elements.maturity?.replaceChildren(...groups[4].map(node =>
+    article(text(node), text(node, "secondary"), text(node, "tertiary"))));
+  elements.contract?.replaceChildren(
+    article("Machine consumer contract", "Contract " + text(groups[5][0]),
+      groups[6].map(node => text(node)).join(" → ")),
+    article("Consumption rules", "Orientation remains evidence-bounded.",
+      groups[7].map(node => text(node)).join(" ")),
+    article("Current family state", "Operator topology is explicit in the typed model.",
+      "The page consumes stable relationship records and preserves owning-project authority when orientation data is incomplete or stale."));
+  const card = (key, cls, detail) => element("div", cls,
+    element("strong", "", text(groups[8][0], key)), element("small", "", detail));
+  const layer = element("div", "arch-layer",
+    element("span", "layer-label", "Incubating / institutional"),
+    card("primary", "arch-card featured", "origin · lineage · rights basis · authorship uncertainty · artifact licensing"),
+    card("secondary", "arch-card", "family orientation · machine discovery · no conformance authority"));
   layer.dataset.atlasLayer = "institutional";
-
-  const label = document.createElement("span");
-  label.className = "layer-label";
-  label.textContent = "Incubating / institutional";
-
-  const rights = document.createElement("div");
-  rights.className = "arch-card featured";
-  const rightsName = document.createElement("strong");
-  rightsName.textContent = readText(view, readU32(view, node + NODE.primary), atlasBytes);
-  const rightsDetail = document.createElement("small");
-  rightsDetail.textContent = "origin · lineage · rights basis · authorship uncertainty · artifact licensing";
-  rights.append(rightsName, rightsDetail);
-
-  const atlas = document.createElement("div");
-  atlas.className = "arch-card";
-  const atlasName = document.createElement("strong");
-  atlasName.textContent = readText(view, readU32(view, node + NODE.secondary), atlasBytes);
-  const atlasDetail = document.createElement("small");
-  atlasDetail.textContent = "family orientation · machine discovery · no conformance authority";
-  atlas.append(atlasName, atlasDetail);
-
-  layer.append(label, rights, atlas);
-  mount.replaceChildren(layer);
+  elements.institutional?.replaceChildren(layer);
 }
 
-function validatePlan(model, elements) {
+function validatePlan(model, elements, accept) {
   const view = words(model.memory);
   const plan = model.plan;
   const valid = readU32(view, plan + PLAN.valid) !== 0;
@@ -430,64 +344,31 @@ function validatePlan(model, elements) {
   const nodes = readU32(view, plan + PLAN.nodes);
   if (nodes + nodeCount * 8 > view.byteLength) throw new Error("MNCS render plan escaped linear memory");
 
-  const commands = [];
+  const groups = Array.from({length: 9}, () => []);
   for (let index = 0; index < nodeCount; index += 1) {
     const node = readU32(view, nodes + index * 8);
     if (node + NODE.valueTextAux + 8 > view.byteLength) throw new Error("MNCS render node escaped linear memory");
     const operation = readU32(view, node + NODE.operation);
     const target = readU32(view, node + NODE.target);
     if (operation === 0) continue;
-    if ((operation === 1 && target !== 4) ||
-        (operation === 2 && (target < 1 || target > 2)) ||
-        (operation === 3 && target !== 3) ||
-        (operation === 4 && target !== 5) ||
-        (operation === 5 && target !== 6) ||
-        ((operation === 6 || operation === 7) && target !== (operation === 6 ? 7 : 8)) ||
-        (operation === 8 && target !== 9)) {
+    if (accept(BigInt(operation), BigInt(target)) !== 1n)
       throw new Error("MNCS render plan contains an unsupported command");
-    }
-    commands.push({ node, operation, target });
+    groups[operation].push(operation === 2 ? target : node);
   }
-  if (!commands.some((command) => command.operation === 3)) {
-    throw new Error("MNCS render plan omitted its summary command");
-  }
-  return { view, plan, commands, elements };
+  if (!elements.projects || !elements.statuses || !groups[2].includes(1) || !groups[2].includes(2) ||
+      [3, 5, 8].some(op => groups[op].length !== 1))
+    throw new Error("MNCS render plan did not provide all production view targets");
+  return {view, plan, groups, elements};
 }
 
-function applyPlan(validated, atlasBytes, scanResult) {
-  const { view, plan, commands, elements } = validated;
-  const maturityNodes = [];
-  const resolutionNodes = [];
-  const ruleNodes = [];
-  let summary = 0;
-  let header = 0;
-  let institution = 0;
-
-  const clearProjects = () => elements.projects?.replaceChildren();
-  const clearStatuses = () => elements.statuses?.replaceChildren();
-
-  commands.forEach(({ node, operation, target }) => {
-    if (operation === 2 && target === 1) clearProjects();
-    if (operation === 2 && target === 2) clearStatuses();
-    if (operation === 3) summary = node;
-    if (operation === 4) maturityNodes.push(node);
-    if (operation === 5) header = node;
-    if (operation === 6) resolutionNodes.push(node);
-    if (operation === 7) ruleNodes.push(node);
-    if (operation === 8) institution = node;
-  });
-
-  if (!elements.projects || !elements.statuses || !summary || !header || !institution) {
-    throw new Error("MNCS render plan did not provide all production view targets");
-  }
-
-  commands.forEach(({ node, operation }) => {
-    if (operation === 1) appendProject(elements.projects, elements.statuses, node, view, atlasBytes);
-  });
-  renderSummary(elements.metrics, summary, plan, view, atlasBytes, scanResult);
-  renderMaturity(elements.maturity, maturityNodes, view, atlasBytes);
-  renderContract(elements.contract, header, resolutionNodes, ruleNodes, view, atlasBytes);
-  renderInstitutional(elements.institutional, institution, view, atlasBytes);
+function applyPlan({view, plan, groups, elements}, atlasBytes, scanResult) {
+  const projects = document.createDocumentFragment();
+  const statuses = document.createDocumentFragment();
+  for (const node of groups[1]) appendProject(projects, statuses, node, view, atlasBytes);
+  renderDetails(elements, groups, view, atlasBytes);
+  renderSummary(elements.metrics, groups[3][0], plan, view, atlasBytes, scanResult);
+  elements.projects.replaceChildren(projects);
+  elements.statuses.replaceChildren(statuses);
 
   if (elements.status) {
     elements.status.textContent = "MNCS/WASM active · typed Atlas model complete · " +
@@ -505,15 +386,16 @@ export async function runAtlasWasm() {
     if (new URL(window.location.href).searchParams.get("mncs-wasm") === "off") {
       throw new Error("MNCS/WASM enhancement intentionally disabled for fallback verification");
     }
-    const [atlasBytes, scan, model] = await Promise.all([
+    const [atlasBytes, scan, model, policy] = await Promise.all([
       fetchBytes(atlasUrl("atlas.json")),
       instantiateWasm("atlas-json-scan.wasm"),
       instantiateWasm("atlas-model.wasm"),
+      instantiateWasm("projection-policy.wasm"),
     ]);
     const scanResult = scanAtlas(scan.instance, atlasBytes);
     if (scanResult !== 1) throw new Error("Structural MNCS stream rejected the Atlas byte stream (code " + scanResult + ")");
     const typedModel = modelAtlas(model.instance, atlasBytes);
-    const validated = validatePlan(typedModel, elements);
+    const validated = validatePlan(typedModel, elements, functionExport(policy.instance.exports, "render_valid"));
     applyPlan(validated, atlasBytes, scanResult);
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);

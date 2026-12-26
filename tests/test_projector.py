@@ -85,6 +85,20 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(first["semantic_hash"], second["semantic_hash"])
         self.assertEqual(first, second)
 
+    def test_publication_counts_and_record_fields(self):
+        payload = project_module.project(load_bundle())
+        payload["ecosystem"]["projects"][0]["private"] = "secret"
+        payload["sources"][0]["private"] = "secret"
+        self.assertNotIn("secret", json.dumps(validate_module.sanitize(payload)))
+        for total, shown, truncated, valid in (
+            (0, 0, False, True), (100, 100, False, True), (101, 100, True, True),
+            (101, 101, False, False), (101, 99, True, False), (1, 1, True, False),
+            (False, 0, False, False),
+        ):
+            payload["pressures"].update(total=total, listed=[{"id": "a"}] * shown,
+                                        truncated=truncated)
+            self.assertEqual(not validate_module.validate(payload), valid, total)
+
     def test_stable_ordering(self) -> None:
         payload = project_module.project(load_bundle())
         ids = [entry["id"] for entry in payload["ecosystem"]["projects"]]
@@ -199,6 +213,12 @@ class ControllerTests(unittest.TestCase):
             self.assertEqual(controller.dirty_outside_generated(), [])
         finally:
             controller.git_porcelain = original
+
+    def test_staged_renamed_and_untracked_paths_block_publication(self):
+        controller = load_controller()
+        entries = ["M  site/dashboard.json", " D dashboard.html", "?? a\nb", "R  registry.json"]
+        controller.git_porcelain = lambda: entries
+        self.assertEqual(controller.dirty_outside_generated(), entries)
 
     def test_schedule_units_present_and_templated(self) -> None:
         service = (ROOT / "systemd" / "user" / "mncs-atlas-refresh.service").read_text(

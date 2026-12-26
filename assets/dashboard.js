@@ -30,8 +30,8 @@
   };
   const pill = value => {
     const key = String(value || "unknown").toLowerCase();
-    const code = key === "fail" ? 8 : states.includes(key) ? state(key) : 9;
-    return el("span", value, ["pill", "pill unknown", "pill retired", "pill active", "pill fail"][rule("badge", code)]);
+    const code = fields("badge_keys").indexOf(key);
+    return el("span", value, plan.badge_classes.split("|")[rule("badge", code)]);
   };
   const digest = text => typeof text === "string" ? text.split(":").pop().slice(0, 12) : "unknown";
   const metric = (label, count) => {
@@ -46,7 +46,7 @@
     const group = data[section];
     const count = group[counts[index]];
     if (!Array.isArray(group[list]) || !Number.isSafeInteger(count)) throw Error("invalid " + path);
-    const result = rule("metric", count, group[list].length, Number(section === "pressures" && group.truncated === true));
+    const result = rule("report__count", index, count, group[list].length, Number(group.truncated === true));
     if (result < 0) throw Error("inconsistent " + path);
     return metric(labels[index], result);
   });
@@ -70,7 +70,9 @@
   const projectCard = project => {
     const item = card(project.name || project.id, "article");
     item.firstChild.append(" ", el("code", project.id));
-    if (project.purpose && project.purpose !== "unknown") item.append(el("p", project.purpose));
+    const flags = rule("project__flags", !!project.purpose && project.purpose !== "unknown",
+      project.manifest?.status === "present", !!project.participation?.state, !!project.observed_in_workspace);
+    if (flags & 1) item.append(el("p", project.purpose));
     const meta = el("p", null, "meta");
     meta.append(pill(states[state(project.lifecycle)]), " · ", project.category || "unknown",
       " · ", project.authority_class || "unknown", " · maturity ", project.maturity || "unknown");
@@ -80,10 +82,9 @@
       link.href = new URL(project.repository).href;
       links.append(link, " ");
     }
-    const manifest = project.manifest;
-    links.append(manifest?.status === "present" ? "manifest rev " + manifest.revision : "no manifest");
-    if (project.participation?.state) links.append(" · participation " + project.participation.state);
-    if (!project.observed_in_workspace) links.append(" · not in local workspace");
+    links.append(flags & 2 ? "manifest rev " + project.manifest.revision : "no manifest");
+    if (flags & 4) links.append(" · participation " + project.participation.state);
+    if (flags & 8) links.append(" · not in local workspace");
     item.append(meta, links);
     return item;
   };

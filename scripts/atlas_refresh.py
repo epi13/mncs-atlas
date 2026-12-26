@@ -31,12 +31,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from projector.native_policy import PIPELINE, binary_decision
+from projector.render import verify_envelope
+from projector.validate import validate
+
 STATE_DIR = Path.home() / ".local" / "share" / "mncs-atlas"
 LOCK_PATH = STATE_DIR / "refresh.lock"
 LOG_PATH = STATE_DIR / "refresh.log"
 
-# Files the controller may regenerate.  Anything else dirty refuses the run.
-GENERATED = (
+# The generated plan cannot expand the host write boundary.
+WRITE_SCOPE = (
     "registry/compiled.json",
     "site/registry.json",
     "site/registry.html",
@@ -48,6 +52,10 @@ GENERATED = (
     "dashboard.json",
 )
 
+GENERATED = tuple(PIPELINE["outputs"])
+if sorted(GENERATED) != sorted(WRITE_SCOPE):
+    raise ValueError("MNCS publication plan differs from the permitted Git paths")
+
 SERVICE_NAME = "mncs-atlas-refresh"
 
 
@@ -55,24 +63,15 @@ def run(*args: str, cwd: Path = ROOT, check: bool = True) -> subprocess.Complete
     return subprocess.run(list(args), cwd=cwd, capture_output=True, text=True, check=check)
 
 
-def status_line(message: str) -> dict[str, str]:
-    print(message, flush=True)
-    return {"ok": message}
-
-
 def git_porcelain() -> list[str]:
-    completed = run("git", "status", "--porcelain")
-    return [line for line in completed.stdout.splitlines() if line.strip()]
+    result = run("git", "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all")
+    return [entry for entry in result.stdout.split("\0") if entry]
 
 
 def dirty_outside_generated() -> list[str]:
-    offenders = []
-    for line in git_porcelain():
-        path = line[3:] if len(line) > 3 else line
-        path = path.split(" -> ")[-1].strip().strip('"')
-        if path not in GENERATED:
-            offenders.append(line)
-    return offenders
+    # Never collapse a rename to its destination or split a file name on LF.
+    return [entry for entry in git_porcelain()
+            if entry[:3] != " M " or entry[3:] not in GENERATED]
 
 
 def head_dashboard_hash() -> str | None:
@@ -88,7 +87,6 @@ def head_dashboard_hash() -> str | None:
 def cmd_check() -> int:
     from projector.discover import discover
     from projector.project import project
-    from projector.validate import validate
 
     bundle = discover(atlas_root=ROOT)
     payload = project(bundle)
@@ -138,86 +136,55 @@ def cmd_check() -> int:
 def cmd_refresh(publish: bool) -> int:
     offenders = dirty_outside_generated()
     if offenders:
-        print("refresh: refusing: working tree has non-generated changes:", file=sys.stderr)
-        for line in offenders:
-            print(f"  {line}", file=sys.stderr)
+        print(f"refresh: refusing staged or out-of-scope changes: {offenders!r}", file=sys.stderr)
         return 2
-
-    steps = [
-        (sys.executable, "-m", "registry", "build"),
-        (sys.executable, "scripts/sync_registry_site.py"),
-        (sys.executable, "-m", "projector", "project"),
-        (sys.executable, "scripts/render_registry_page.py"),
-        (sys.executable, "scripts/sync_pages_root.py"),
-        (sys.executable, "scripts/check_site.py"),
-    ]
-    for command in steps:
-        completed = run(*command, check=False)
+    branch = run("git", "branch", "--show-current").stdout.strip()
+    head = run("git", "rev-parse", "HEAD").stdout.strip()
+    if publish and not branch:
+        print("refresh: publication requires an attached branch", file=sys.stderr)
+        return 2
+    # MNCS selects the order. Only these fixed effects are available.
+    effects = {
+        "registry": ("-m", "registry", "build"),
+        "registry_copy": ("scripts/sync_registry_site.py",),
+        "dashboard": ("-m", "projector", "project"),
+        "registry_page": ("scripts/render_registry_page.py",),
+        "mirror": ("scripts/sync_pages_root.py", "--dashboard-only"),
+        "verify": ("scripts/check_site.py",),
+    }
+    steps = PIPELINE["refresh_steps"].split()
+    if sorted(steps) != sorted(effects) or steps[-1] != "verify":
+        raise ValueError("incomplete MNCS refresh sequence")
+    for step in steps:
+        completed = run(sys.executable, *effects[step], check=False)
         print(completed.stdout, end="")
-        if completed.returncode != 0:
-            print(completed.stdout, file=sys.stderr)
-            print(completed.stderr, file=sys.stderr)
-            print(f"refresh: step failed: {' '.join(command)}", file=sys.stderr)
+        if completed.returncode:
+            print(f"refresh: {step} failed: {completed.stderr}", file=sys.stderr)
             return 2
 
-    from projector.validate import validate
-
-    payload = json.loads((ROOT / "site" / "dashboard.json").read_text(encoding="utf-8"))[
-        "projection"
-    ]
-    errors = validate(payload)
-    if errors:
-        for error in errors:
-            print(f"refresh: invalid: {error}", file=sys.stderr)
-        return 2
-
+    data = json.loads((ROOT / "site/dashboard.json").read_bytes())
+    errors = validate(data.get("projection"))
+    valid = not errors and verify_envelope(data)
+    scoped = (not dirty_outside_generated()
+              and head == run("git", "rev-parse", "HEAD").stdout.strip()
+              and branch == run("git", "branch", "--show-current").stdout.strip())
     previous = head_dashboard_hash()
-    if previous == payload["semantic_hash"]:
-        run("git", "checkout", "--", *GENERATED, check=False)
-        print(
-            json.dumps(
-                {
-                    "mode": "refresh",
-                    "semantic_hash": payload["semantic_hash"],
-                    "changed": False,
-                    "published": False,
-                },
-                indent=2,
-            )
-        )
-        return 0
-
-    print(
-        json.dumps(
-            {
-                "mode": "refresh",
-                "semantic_hash": payload["semantic_hash"],
-                "committed_hash": previous,
-                "changed": True,
-                "published": False,
-            },
-            indent=2,
-        )
-    )
-    if not publish:
-        print("refresh: working tree updated; re-run with --publish to commit and push")
-        return 0
-
-    run("git", "add", "--", *GENERATED)
-    staged = run("git", "diff", "--cached", "--name-only")
-    if not staged.stdout.strip():
-        print("refresh: nothing staged after change detection; not committing")
-        return 0
-    short = payload["semantic_hash"].split(":")[-1][:12]
-    branch = run("git", "branch", "--show-current").stdout.strip()
-    run("git", "commit", "-m", f"atlas: dashboard projection {short}")
-    pushed = run("git", "push", "origin", branch or "HEAD", check=False)
-    if pushed.returncode != 0:
-        print(pushed.stdout, file=sys.stderr)
-        print(pushed.stderr, file=sys.stderr)
-        print("refresh: committed but push failed; merge manually", file=sys.stderr)
+    digest = data["semantic_hash"]
+    changed = previous != digest
+    action = binary_decision("publication", scoped, valid, changed, publish, bool(branch))
+    if action == 0:
+        print(f"refresh: rejected publication scope or envelope: {errors}", file=sys.stderr)
         return 2
-    print(f"refresh: committed and pushed {branch or 'HEAD'}")
+    if action == 3:
+        # All outputs are tracked. Path-limited commit excludes unrelated staged changes.
+        run("git", "commit", "--only", "-m", f"atlas: dashboard projection {digest[7:19]}",
+            "--", *GENERATED)
+        pushed = run("git", "push", "origin", f"HEAD:refs/heads/{branch}", check=False)
+        if pushed.returncode:
+            print("refresh: committed but push failed: " + pushed.stderr, file=sys.stderr)
+            return 2
+    print(json.dumps({"mode": "refresh", "semantic_hash": digest, "committed_hash": previous,
+                      "changed": changed, "published": action == 3}, indent=2))
     return 0
 
 
