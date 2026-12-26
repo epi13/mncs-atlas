@@ -160,8 +160,10 @@
     },
     "ecosystem": {
       "catalog_description": "Compact family identity facts maintained by Atlas. Repository manifests remain authoritative for repository-local contracts.",
-      "observed_but_uncatalogued": [],
-      "project_count": 53,
+      "observed_but_uncatalogued": [
+        "mncs-alpine"
+      ],
+      "project_count": 54,
       "projects": [
         {
           "authority_class": "normative-specification",
@@ -202,7 +204,7 @@
             "checkout": "machine-native-complexity-standard",
             "origin": "repository:.mncs/project.json",
             "reason": "repository-owned manifest",
-            "revision": 2,
+            "revision": 4,
             "status": "present"
           },
           "maturity": "unknown",
@@ -251,6 +253,30 @@
           "role": "family-ci-and-evidence-automation"
         },
         {
+          "authority_class": "unknown",
+          "authority_reason": "no authority class declared",
+          "category": "unknown",
+          "dependencies": [],
+          "id": "mncs-alpine",
+          "lifecycle": "unknown",
+          "lifecycle_reason": "no lifecycle declared",
+          "manifest": {
+            "checkout": "mncs-alpine",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 22,
+            "status": "present"
+          },
+          "maturity": "unknown",
+          "maturity_reason": "no maturity declared",
+          "name": "mncs-alpine",
+          "observed_in_workspace": true,
+          "participation": null,
+          "purpose": "unknown",
+          "repository": null,
+          "role": "unknown"
+        },
+        {
           "authority_class": "family-orientation",
           "authority_reason": "declared",
           "category": "documentation",
@@ -262,7 +288,7 @@
             "checkout": "mncs-atlas",
             "origin": "repository:.mncs/project.json",
             "reason": "repository-owned manifest",
-            "revision": 7,
+            "revision": 8,
             "status": "present"
           },
           "maturity": "unknown",
@@ -455,7 +481,7 @@
             "checkout": "mncs-control-mcp",
             "origin": "repository:.mncs/project.json",
             "reason": "repository-owned manifest",
-            "revision": 3,
+            "revision": 6,
             "status": "present"
           },
           "maturity": "unknown",
@@ -595,7 +621,7 @@
             "checkout": "mncs-doctor",
             "origin": "repository:.mncs/project.json",
             "reason": "repository-owned manifest",
-            "revision": 10,
+            "revision": 11,
             "status": "present"
           },
           "maturity": "unknown",
@@ -679,7 +705,7 @@
             "checkout": "mncs-fabric",
             "origin": "repository:.mncs/project.json",
             "reason": "repository-owned manifest",
-            "revision": 3,
+            "revision": 4,
             "status": "present"
           },
           "maturity": "unknown",
@@ -822,7 +848,7 @@
             "checkout": "mncs-harness",
             "origin": "repository:.mncs/project.json",
             "reason": "repository-owned manifest",
-            "revision": 4,
+            "revision": 5,
             "status": "present"
           },
           "maturity": "unknown",
@@ -851,7 +877,7 @@
             "checkout": "mncs-index",
             "origin": "repository:.mncs/project.json",
             "reason": "repository-owned manifest",
-            "revision": 2,
+            "revision": 4,
             "status": "present"
           },
           "maturity": "unknown",
@@ -964,7 +990,7 @@
             "checkout": "mncs-language-service",
             "origin": "repository:.mncs/project.json",
             "reason": "repository-owned manifest",
-            "revision": 7,
+            "revision": 8,
             "status": "present"
           },
           "maturity": "unknown",
@@ -1196,11 +1222,17 @@
           "id": "mncs-platform",
           "lifecycle": "experimental",
           "lifecycle_reason": "declared",
-          "manifest": null,
+          "manifest": {
+            "checkout": "mncs-platform",
+            "origin": "repository:.mncs/project.json",
+            "reason": "repository-owned manifest",
+            "revision": 5,
+            "status": "present"
+          },
           "maturity": "unknown",
           "maturity_reason": "no maturity declared",
           "name": "MNCS Platform",
-          "observed_in_workspace": false,
+          "observed_in_workspace": true,
           "participation": null,
           "purpose": "Defines platform abstraction and capability translation contracts for MNCS. The current repository is an architecture and documentation foundation; it does not yet provide a production provider implementation.",
           "repository": "https://github.com/epi13/mncs-platform",
@@ -1360,7 +1392,7 @@
             "checkout": "mncs-store",
             "origin": "repository:.mncs/project.json",
             "reason": "repository-owned manifest",
-            "revision": 15,
+            "revision": 16,
             "status": "present"
           },
           "maturity": "unknown",
@@ -1744,23 +1776,26 @@
     },
     "pressures": {
       "by_repository": {
+        "machine-native-complexity-standard": 1,
         "mncs-actions": 9,
         "mncs-atlas": 2,
         "mncs-commons": 4,
-        "mncs-compiler": 17,
+        "mncs-compiler": 20,
         "mncs-debug": 17,
         "mncs-doc": 1,
-        "mncs-doctor": 26,
+        "mncs-doctor": 28,
         "mncs-engine": 1,
-        "mncs-environment": 9,
+        "mncs-environment": 10,
+        "mncs-fabric": 1,
         "mncs-forge": 17,
         "mncs-harness": 1,
-        "mncs-index": 19,
+        "mncs-index": 20,
         "mncs-ingest": 12,
-        "mncs-language": 17,
+        "mncs-language": 21,
         "mncs-language-service": 11,
         "mncs-math": 2,
         "mncs-numerics": 15,
+        "mncs-rights-provenance": 6,
         "mncs-service": 21,
         "mncs-store": 37,
         "mncs-test": 8,
@@ -1769,7 +1804,7 @@
         "ravel": 5
       },
       "by_status": {
-        "discovered": 198
+        "discovered": 206
       },
       "lifecycle_note": "records carry discovery state only; no resolution lifecycle is tracked in the record schema",
       "listed": [
@@ -1784,6 +1819,18 @@
           "severity": "major",
           "status": "discovered",
           "title": "Cursor scans retain bounded no-op iterations"
+        },
+        {
+          "capability": "compact_jit_frozen_artifacts",
+          "content_digest": "sha256:2a58fde7a12302589ac16aea2332d819d87475cd028896540816b025b96855bf",
+          "domain": "codegen.performance",
+          "id": "MNCS-COMPILER-1476DE199040",
+          "repositories": [
+            "mncs-doctor"
+          ],
+          "severity": "major",
+          "status": "discovered",
+          "title": "Compact frozen backend artifacts lack JIT execution throughput (WASM interpreter vs 60 MiB Cranelift SSA payload)"
         },
         {
           "capability": "legacy.stage0-locked-revision-refresh",
@@ -1992,6 +2039,18 @@
           "severity": "moderate",
           "status": "discovered",
           "title": "CP-0012"
+        },
+        {
+          "capability": "nested_bounded_sequence_record_lowering",
+          "content_digest": "sha256:6d4faea5f4c452cffb14acb4c4ebdcac6ac22c427ee67bce36702d180d10206e",
+          "domain": "codegen.lowering",
+          "id": "MNCS-COMPILER-F124E232DEB3",
+          "repositories": [
+            "mncs-doctor"
+          ],
+          "severity": "major",
+          "status": "discovered",
+          "title": "Compiled backends mis-lower bounded sequence views ([byte; up_to N]) nested inside records"
         },
         {
           "capability": "pressure-kernel-bound-obligations",
@@ -2560,6 +2619,20 @@
           "title": "Nested cell loads require explicit WASM address normalization"
         },
         {
+          "capability": "profile-019-4096-execution-and-iterate-bound",
+          "content_digest": "sha256:ce739d909b06a29a7ab212a6e8e1a453fa276074105d8d12ff5f0a9aae5da2f4",
+          "domain": "profile.sequence-and-iterate-bounds",
+          "id": "MNCS-LANG-510A137D824C",
+          "repositories": [
+            "mncs-compiler",
+            "mncs-language",
+            "mncs-rights-provenance"
+          ],
+          "severity": "major",
+          "status": "discovered",
+          "title": "Profile 0.19 4096-capacity execution conformance unestablished and iterate ceiling capped at 1024"
+        },
+        {
           "capability": "legacy.web-p-010",
           "content_digest": "sha256:7b760a2a85ae487e4adbee61eeff2108df890c3317fc6931d906262f655f225c",
           "domain": "language-semantics",
@@ -2821,6 +2894,20 @@
           "title": "No fabric partition/merge/worker-loss semantics (P2, distribution)"
         },
         {
+          "capability": "compiled-backend-structured-artifact-effects",
+          "content_digest": "sha256:7c9e76b8b6a78b63b90db5fd293c6fdd692ec6d93f0afa4819d2df987d71e46e",
+          "domain": "backend.structured-artifact-effects",
+          "id": "MNCS-LANG-6EADB5B43079",
+          "repositories": [
+            "mncs-compiler",
+            "mncs-language",
+            "mncs-rights-provenance"
+          ],
+          "severity": "major",
+          "status": "discovered",
+          "title": "Profile 0.18 structured_read/structured_write/structured_digest are bytecode-only"
+        },
+        {
           "capability": "legacy.p2-007.observation-granularity-64-b-reads-one-root-per-capability",
           "content_digest": "sha256:f42caa4880140dea21e1e8265e0b089ed00e3f7a39686ed4fe94ca574f1e5680",
           "domain": "language-semantics",
@@ -2951,59 +3038,11 @@
           "severity": "major",
           "status": "discovered",
           "title": "`copy_span` refuses symbolic-bound destinations"
-        },
-        {
-          "capability": "legacy.press-016",
-          "content_digest": "sha256:252a551e2b2123a1dcb502d36a0b38b4ec834eb799934b0cd42e93743e4f6f2d",
-          "domain": "effects",
-          "id": "MNCS-LANG-8303385C7CBD",
-          "repositories": [
-            "mncs-index"
-          ],
-          "severity": "major",
-          "status": "discovered",
-          "title": "No durable-commit effects (P1, persistence, runtime)"
-        },
-        {
-          "capability": "legacy.svc-p-003",
-          "content_digest": "sha256:54c62de91237702df74ff7616c585901ee86435771a6ed28df0b863b0b7f4727",
-          "domain": "language-semantics",
-          "id": "MNCS-LANG-846B20062550",
-          "repositories": [
-            "mncs-service"
-          ],
-          "severity": "major",
-          "status": "discovered",
-          "title": "64-byte transport chunk forces app-level reassembly"
-        },
-        {
-          "capability": "legacy.ingest-p-005",
-          "content_digest": "sha256:d2b5d01af0accdbb650a56056f5cc26b272bbd8d76e0882842a4963a8c765ae0",
-          "domain": "control-flow.iteration",
-          "id": "MNCS-LANG-88C97B4EEEB1",
-          "repositories": [
-            "mncs-ingest"
-          ],
-          "severity": "major",
-          "status": "discovered",
-          "title": "Folds have no dead-iteration protection"
-        },
-        {
-          "capability": "legacy.web-p-011",
-          "content_digest": "sha256:110295ce63b4d6f34f83c0752c23d5fe1cf185f57dcc0b29c40bcdb3eb526e42",
-          "domain": "backend",
-          "id": "MNCS-LANG-8930A60B60E0",
-          "repositories": [
-            "mncs-web"
-          ],
-          "severity": "major",
-          "status": "discovered",
-          "title": "Record corpus field order: bytecode accepts declaration order, compiled backends demand canonical order"
         }
       ],
-      "reason": "198 records",
+      "reason": "206 records",
       "status": "present",
-      "total": 198,
+      "total": 206,
       "truncated": true
     },
     "relationships": {
@@ -3012,8 +3051,8 @@
         "decision_count": 12,
         "edge_count": 397,
         "project_count": 53,
-        "registry_hash": "9c7c4030d9446a1d83010a6a6b0aac09cc3272dc9e16d08a0b8264505b540ac6",
-        "registry_revision": "9c7c4030d9446a1d",
+        "registry_hash": "69398dcc0db2d52229ffa08a604a557137d2da2a292523fcbb2a7433be639f73",
+        "registry_revision": "69398dcc0db2d522",
         "status": "present"
       },
       "commons_complete": true,
@@ -3201,7 +3240,7 @@
       ]
     },
     "schema_version": "mncs-atlas.dashboard-projection/v1",
-    "semantic_hash": "sha256:1b12829ff686c33191d13b3e2eef8f743e443688331e43e074c0c7ea99b5b246",
+    "semantic_hash": "sha256:ab44764375d689965fbd4e23ae224c3b61f1aaef43e9517ce14b6dce16fa7249",
     "sources": [
       {
         "content_sha256": "18af960409a1bfb754e590c78bda607eee6e3ae6413f00e56cf56321daa77793",
@@ -3211,17 +3250,17 @@
         "status": "present"
       },
       {
-        "content_sha256": "a1161fd1023306e2018b497164f594eadeb4d6786ad62c4a389da60067e38e65",
+        "content_sha256": "4a06c5b6389b0319254da1348f50a520f1a85f4e3bcfcd9668450db12fca8e4d",
         "id": "atlas-compiled",
         "path": "mncs-atlas/registry/compiled.json",
         "reason": "readable",
         "status": "present"
       },
       {
-        "content_sha256": "773441e1e76f9e8c96d123b9e1f4f168ec8f7b9cf4a141f489390a7718d4b309",
+        "content_sha256": "9670a3c6df98ed8c6548baa8249a6295b679c1e33481d2a2d9a0b16875c74129",
         "id": "workspace-manifests",
         "path": "workspace/*/.mncs/project.json",
-        "reason": "50 manifests discovered",
+        "reason": "52 manifests discovered",
         "status": "present"
       },
       {
@@ -3267,10 +3306,10 @@
         "status": "present"
       },
       {
-        "content_sha256": "de93b336614dc666d7b34fce60dcacf0fe732c2c8b6a59cd536997e200fd90ae",
+        "content_sha256": "0a0a0338f3221e1fd5348429e68b4c1ff5e6d25342e1c308ed51e304895a88cc",
         "id": "commons-pressures",
         "path": "MNCS-Commons/pressures/records",
-        "reason": "198 records",
+        "reason": "206 records",
         "status": "present"
       },
       {
@@ -3372,5 +3411,5 @@
       "declared_count": 7
     }
   },
-  "semantic_hash": "sha256:1b12829ff686c33191d13b3e2eef8f743e443688331e43e074c0c7ea99b5b246"
+  "semantic_hash": "sha256:ab44764375d689965fbd4e23ae224c3b61f1aaef43e9517ce14b6dce16fa7249"
 }

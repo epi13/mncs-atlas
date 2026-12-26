@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from projector.native_policy import native_policy
+
 from .journal_html import (
     interval_already_published,
     load_journal_entries,
@@ -74,9 +76,15 @@ def determine_checkpoint(
             notes=notes,
         )
 
-    period_limit = start + timedelta(days=7) - timedelta(seconds=1)
-    covered_end = min(moment, period_limit)
-    backlog = moment > period_limit
+    span = moment - start
+    available = ((span.days * 86400 + span.seconds) * 1000000
+                 + span.microseconds)
+    native = native_policy("journal_window", available)
+    window = min(available, 604799000000) if native is None else native
+    if not 0 <= window <= min(available, 604799000000):
+        raise ValueError("invalid MNCS journal window")
+    covered_end = start + timedelta(microseconds=window)
+    backlog = available > window
     covered = CoveredInterval(
         start=start,
         end=covered_end,

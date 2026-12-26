@@ -7096,7 +7096,7 @@
     "project_catalog": "e9ac7f942eb0fa8e6672d5a92550d5a69758bfbe559b35390b89a6f5cc1e03e8",
     "capability_claims": "ca8e0cadc52f5da27fac4e0b9e1125b73086faf5cb9b40b54dd2a41781023208",
     "decisions": "88673827c414ec295b6c3092b65ff508fe9715d79c988dafa6b7f4cb911579f7",
-    "manifest_snapshot": "2bd4e6782cd22e9354d96a669999701811e11791a37556a6beee13f896ff49d1",
+    "manifest_snapshot": "ec42275fde609f7800f83b9821703e61e4f80197e3ae1b901c7617b929906e7d",
     "manifests": {
       "mncds": "dbd67075d1563bad7151b44f1f2042933138f64a0ea628b47894b635ce155c11",
       "mncs-atlas": "e9eaaf312ec87129090f0e6c490ed478e38a8c588a5b8bf015609af26f4816b5",
@@ -7117,6 +7117,6 @@
       "ravel": "efcd23c8822c26cb65d0a090ff87c84d67f7cfd50a40347c61e24eb73d7f5ebe"
     }
   },
-  "registry_hash": "9c7c4030d9446a1d83010a6a6b0aac09cc3272dc9e16d08a0b8264505b540ac6",
-  "registry_revision": "9c7c4030d9446a1d"
+  "registry_hash": "69398dcc0db2d52229ffa08a604a557137d2da2a292523fcbb2a7433be639f73",
+  "registry_revision": "69398dcc0db2d522"
 }
