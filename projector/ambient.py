@@ -18,7 +18,8 @@ from typing import Any
 
 CHECKOUT = Path(__file__).resolve().parents[1]
 
-from projector.discover import Source, SourceBundle
+from projector.discover import Source, SourceBundle, journal_head
+from projector.native_policy import PIPELINE
 from projector.project import project
 from projector.render import envelope, envelope_bytes, noscript_table
 from projector.validate import sanitize, validate
@@ -73,16 +74,7 @@ def _journal_source(model: dict[str, Any]) -> Source:
     ``discover`` journal head; other directory members are ignored.
     """
     rows = model.get("values", {}).get("journal") or []
-    names = sorted(row["file"] for row in rows
-                   if isinstance(row, dict) and isinstance(row.get("file"), str)
-                   and row["file"].startswith("je-"))
-    digest = hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest()
-    payload: dict[str, Any] = {"count": len(names), "latest": names[-1] if names else None}
-    if names:
-        return Source("journal-head", "mncs-atlas/journal-events", digest,
-                      "present", "%d events" % len(names), payload)
-    return Source("journal-head", "mncs-atlas/journal-events", digest,
-                  "missing", "no journal events published", payload)
+    return journal_head(row.get("file") for row in rows if isinstance(row, dict))
 
 
 def _pressures_source(model: dict[str, Any]) -> Source:
@@ -102,34 +94,14 @@ def bundle_from_model(model: dict[str, Any]) -> SourceBundle:
     # Roots are bundle metadata only; the pure stage consumes sources.
     bundle = SourceBundle(atlas_root=CHECKOUT, workspace_root=CHECKOUT,
                           commons_root=None, store_root=None)
-    push = bundle.sources.append
-    push(_file_source("atlas-catalog", "mncs-atlas/registry/project-catalog.json",
-                      model, "catalog"))
-    push(_file_source("atlas-compiled", "mncs-atlas/registry/compiled.json",
-                      model, "compiled"))
-    push(_manifests_source(model))
-    for source_id, slot, display in (
-            ("commons-participation", "participation",
-             "MNCS-Commons/family/participation-v1.json"),
-            ("commons-architecture", "architecture",
-             "MNCS-Commons/family/architecture-model-v1.json"),
-            ("commons-edges", "edges",
-             "MNCS-Commons/family/semantic-edges-v1.json"),
-            ("commons-deltas", "deltas",
-             "MNCS-Commons/family/architecture-delta-history-v1.json"),
-            ("commons-verification", "verification",
-             "MNCS-Commons/family-verification-checks-v1.json"),
-            ("commons-native-status", "native_status",
-             "MNCS-Commons/native-userland-status.json")):
-        push(_file_source(source_id, display, model, slot))
-    push(_pressures_source(model))
-    push(_file_source("store-verification",
-                      "mncs-store/family-verification-checks-v1.json",
-                      model, "store_verification"))
-    push(_file_source("store-native-status",
-                      "mncs-store/native-userland-status.json",
-                      model, "store_native_status"))
-    push(_journal_source(model))
+    readers = {"manifests": _manifests_source, "pressures": _pressures_source, "journal": _journal_source}
+    for spec in PIPELINE["inputs"]:
+        slot = spec["slot"]
+        if slot in readers:
+            source = readers[slot](model)
+        else:
+            source = _file_source(spec["id"], spec["repo"] + "/" + spec["path"], model, slot)
+        bundle.sources.append(source)
     return bundle
 
 

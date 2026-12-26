@@ -13,6 +13,22 @@ from tests.projection_cases import POLICY_CASES
 
 
 class NativePolicyTests(unittest.TestCase):
+    def test_publication_decisions(self):
+        from itertools import product
+        from projector.native_policy import binary_decision
+
+        for facts in product((False, True), repeat=5):
+            scoped, valid, changed, publish, attached = facts
+            expected = 0
+            if scoped and valid:
+                if not changed:
+                    expected = 1
+                elif not publish:
+                    expected = 2
+                elif attached:
+                    expected = 3
+            self.assertEqual(binary_decision("publication", *facts), expected, facts)
+
     def test_reason_precedence(self):
         for code, expected in [(None, "declaration without result feed"),
                                ("UNKNOWN", "owner unavailable"),

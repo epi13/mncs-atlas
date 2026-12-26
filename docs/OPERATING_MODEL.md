@@ -174,7 +174,7 @@ registry/compiled.json is synchronized to site/registry.json
         ↓
 validate + sanitize + compare semantic hash
         ↓
-if unchanged: restore the tree, stop
+if unchanged: leave history untouched
 if changed: regenerate static artifacts, narrow deterministic commit, push
         ↓
 GitHub Pages publishes the static mirror
@@ -183,7 +183,7 @@ GitHub Pages publishes the static mirror
 - **Dry run:** `python scripts/atlas_refresh.py --check` discovers, projects, and validates without writing anything.
 - **Local refresh:** `python scripts/atlas_refresh.py` regenerates derived files in the working tree.
 - **Publication:** `--publish` adds the narrow commit (generated files only, message carries the semantic hash) and pushes the current branch. Merging to `main` stays a human/PR decision.
-- **Safety:** the controller refuses when the tree holds non-generated changes, holds a single-instance lock, checks both compiled registry projections for freshness, and never commits timestamps: the dashboard envelope carries only the observed semantic epoch outside the semantic hash, so re-rendering unchanged state is byte-identical.
+- **Safety:** the controller refuses staged changes, deletions, untracked files and edits outside the nine generated paths, holds a single-instance lock, checks both compiled registry projections for freshness, and never commits timestamps: the dashboard envelope carries only the observed semantic epoch outside the semantic hash, so re-rendering unchanged state is byte-identical.
 - **Scheduling:** `python scripts/atlas_refresh.py --install-schedule` installs a user-level systemd timer (default Monday 07:13 local, configurable via `--cadence`); `--schedule-status` and `--uninstall-schedule` manage it. The scheduler is a host effect: it triggers the controller, it is not Atlas semantics. The timer is a legacy/offline fallback: ambient projection reconciliation owns dashboard freshness during normal MNCS sessions (see `.mncs/projections.json`), and the manual controller stays for offline use.
 
 Dashboard semantics: the dashboard (`dashboard.html`, data in `dashboard.json`) is a deterministic projection of observed state with provenance (source content identities, projector identity, observed epoch, availability). Availability (`complete`/`partial`/`unavailable`) reports what was readable at render time; it never asserts currency. Currency (current/stale) is an ambient reconciliation verdict, not a dashboard field. Missing evidence renders as UNKNOWN, never PASS. Authority, maturity, lifecycle, and implementation status stay separate concepts. The Development Journal is not a dashboard input: it interprets significant changes after the fact, and routine journal runs consume already-derived state rather than rediscovering the family.
@@ -210,6 +210,25 @@ runtime. A selected execution error fails the operation. The offline route consu
 adapter checks its classification against the compiled table. This keeps the
 published projections usable without an installed compiler.
 
+### Discovery and publication
+
+The typed plan orders the 13 inputs declared in `.mncs/projections.json`.
+The builder binds each slot to its repository, relative path and reader.
+Both the ambient provider and direct discovery consume `mncs/pipeline-plan.json`.
+The direct adapter reads sibling manifests once and substitutes the active
+Atlas worktree. Unparseable and non-object manifests remain visible as invalid.
+MNCS defines the public project and source fields, claim roles, lifecycle
+restrictions, relationship kinds and list count checks. Publication and the
+browser use the same rule for the 100-record pressure limit.
+
+The MNCS refresh sequence finishes with site verification. Python restricts
+the plan to known commands and generated paths, checks the branch and HEAD
+again, and performs Git operations. MNCS selects refusal, unchanged, local
+refresh or publication from the observed facts. Publication requires an
+attached branch and an explicit request. A failed push leaves the local
+commit available for inspection and a manual retry. Refresh never resets
+the working tree. The schedule and Git transport remain host operations.
+
 ### Regeneration
 
 Use the Language CLI built from the revision in `mncs/mncs-language.lock.json`.
@@ -223,7 +242,7 @@ python scripts/mncs-project-check.py --output /tmp/atlas-check.json
 ```
 
 The build calls the typed MNCS plan and executes the scalar corpus through
-the portable WASM backend. CI compares both resulting assets byte for byte.
+the portable WASM backend. CI compares the public plan, private pipeline plan and scalar module byte for byte.
 Keep the plan record separate from the scalar browser module. A combined
 record-returning module failed independent WebAssembly validation with the
 tested compiler. The production homepage has its own locked streaming model.

@@ -230,7 +230,10 @@
    "bootstrap_digest": "sha256:2cdb1eac7a03e7eaf1b37965f2e0039e95baa67de90e1b5fd5fe673fe435a902",
    "renderer_sources": [
     "projector/ambient.py",
-    "registry/model.py"
+    "registry/model.py",
+    "projector/native_policy.py",
+    "mncs/pipeline-plan.json",
+    "site/assets/projection-plan.json"
    ]
   },
   {
@@ -329,7 +332,10 @@
    "bootstrap_digest": "sha256:7e489e723835dcf98b01f82b46a7d7f5844a235359a1dfea427926b8fab52f6b",
    "renderer_sources": [
     "projector/ambient.py",
-    "scripts/render_registry_page.py"
+    "scripts/render_registry_page.py",
+    "projector/native_policy.py",
+    "mncs/pipeline-plan.json",
+    "site/assets/projection-plan.json"
    ]
   },
   {
@@ -525,7 +531,10 @@
     "projector/render.py",
     "projector/rules.py",
     "projector/validate.py",
-    "registry/model.py"
+    "registry/model.py",
+    "projector/native_policy.py",
+    "mncs/pipeline-plan.json",
+    "site/assets/projection-plan.json"
    ]
   },
   {
@@ -721,7 +730,10 @@
     "projector/render.py",
     "projector/rules.py",
     "projector/validate.py",
-    "registry/model.py"
+    "registry/model.py",
+    "projector/native_policy.py",
+    "mncs/pipeline-plan.json",
+    "site/assets/projection-plan.json"
    ]
   },
   {

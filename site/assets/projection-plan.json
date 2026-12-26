@@ -1,5 +1,7 @@
 {
   "availability": "unavailable partial complete",
+  "badge_classes": "pill|pill unknown|pill retired|pill active|pill fail",
+  "badge_keys": "unknown active incubating experimental orientation deprecated retired historical fail",
   "capabilities": "id owner kind lifecycle",
   "check_fields": "identity contract runner surface",
   "check_inputs": "identity contract_identity runner surface",

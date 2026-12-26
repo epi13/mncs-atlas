@@ -59,6 +59,8 @@ def iter_mirrors():
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true", help="fail instead of writing when the mirror is stale")
+    parser.add_argument("--dashboard-only", action="store_true",
+                        help="limit refresh to the four generated dashboard and registry mirrors")
     args = parser.parse_args()
 
     for relative in MIRROR_TREES:
@@ -69,6 +71,10 @@ def main() -> int:
 
     stale: list[str] = []
     for source, target in iter_mirrors():
+        if args.dashboard_only and target.relative_to(ROOT).as_posix() not in {
+            "dashboard.html", "dashboard.json", "registry.html", "registry.json"
+        }:
+            continue
         if not source.is_file():
             print(f"missing canonical site file: {source.relative_to(ROOT)}")
             return 1
