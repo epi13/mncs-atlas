@@ -232,6 +232,7 @@
     "projector/ambient.py",
     "registry/model.py",
     "projector/native_policy.py",
+    "projector/native_records.py",
     "mncs/pipeline-plan.json",
     "site/assets/projection-plan.json"
    ]
@@ -334,6 +335,7 @@
     "projector/ambient.py",
     "scripts/render_registry_page.py",
     "projector/native_policy.py",
+    "projector/native_records.py",
     "mncs/pipeline-plan.json",
     "site/assets/projection-plan.json"
    ]
@@ -528,11 +530,13 @@
     "projector/ambient.py",
     "projector/discover.py",
     "projector/project.py",
+    "mncs/mncs_atlas/join.mncs",
     "projector/render.py",
     "projector/rules.py",
     "projector/validate.py",
     "registry/model.py",
     "projector/native_policy.py",
+    "projector/native_records.py",
     "mncs/pipeline-plan.json",
     "site/assets/projection-plan.json"
    ]
@@ -727,11 +731,13 @@
     "projector/ambient.py",
     "projector/discover.py",
     "projector/project.py",
+    "mncs/mncs_atlas/join.mncs",
     "projector/render.py",
     "projector/rules.py",
     "projector/validate.py",
     "registry/model.py",
     "projector/native_policy.py",
+    "projector/native_records.py",
     "mncs/pipeline-plan.json",
     "site/assets/projection-plan.json"
    ]

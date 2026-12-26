@@ -89,50 +89,38 @@ function descriptor(offset, length) {
   return (BigInt(length) << 32n) | BigInt(offset);
 }
 
-function forEachChunk(bytes, callback) {
+function streamAtlas({ exports }, bytes, init, chunk, reset) {
+  const memory = prepareMemory(exports.memory);
+  const host = hostBuffer(exports, memory, CHUNK_BYTES);
+  const feed = functionExport(exports, chunk);
+  let state = functionExport(exports, init)();
   for (let offset = 0; offset < bytes.length; offset += CHUNK_BYTES) {
-    callback(bytes.subarray(offset, Math.min(offset + CHUNK_BYTES, bytes.length)));
+    const part = bytes.subarray(offset, offset + CHUNK_BYTES);
+    new Uint8Array(memory.buffer).set(part, host.offset);
+    state = feed(state, descriptor(host.offset, part.length));
+    // The model retains borrowed spans across calls. Only the scanner resets.
+    if (reset) exports.mncs_host_buffer_reset();
   }
+  return state;
 }
 
 function scanAtlas(instance, atlasBytes) {
-  const exports = instance.exports;
-  const memory = prepareMemory(exports.memory);
-  const host = hostBuffer(exports, memory, CHUNK_BYTES);
-  const init = functionExport(exports, "atlas_scan_init");
-  const feed = functionExport(exports, "atlas_scan_chunk");
-  const finish = functionExport(exports, "atlas_scan_finish");
-  let state = init();
-  forEachChunk(atlasBytes, (chunkBytes) => {
-    new Uint8Array(memory.buffer).set(chunkBytes, host.offset);
-    state = feed(state, descriptor(host.offset, chunkBytes.length));
-    exports.mncs_host_buffer_reset();
-  });
-  return Number(finish(state));
+  const state = streamAtlas(instance, atlasBytes, "atlas_scan_init", "atlas_scan_chunk", true);
+  return Number(functionExport(instance.exports, "atlas_scan_finish")(state));
 }
 
 function modelAtlas(instance, atlasBytes) {
   if (atlasBytes.length > MAX_MODEL_BYTES) {
     throw new Error("Atlas model input exceeds bounded " + MAX_MODEL_BYTES + "-byte artifact budget");
   }
-  const exports = instance.exports;
-  const memory = prepareMemory(exports.memory);
-  const host = hostBuffer(exports, memory, CHUNK_BYTES);
-  const init = functionExport(exports, "atlas_model_init");
-  const feed = functionExport(exports, "atlas_model_chunk");
-  const finish = functionExport(exports, "atlas_model_finish");
-  const render = functionExport(exports, "atlas_render");
-  let state = init();
-  forEachChunk(atlasBytes, (chunkBytes) => {
-    new Uint8Array(memory.buffer).set(chunkBytes, host.offset);
-    state = feed(state, descriptor(host.offset, chunkBytes.length));
-  });
+  const { exports } = instance;
+  const state = streamAtlas(instance, atlasBytes, "atlas_model_init", "atlas_model_chunk", false);
   return {
     exports,
-    memory,
+    memory: exports.memory,
     state,
-    model: finish(state),
-    plan: render(state),
+    model: functionExport(exports, "atlas_model_finish")(state),
+    plan: functionExport(exports, "atlas_render")(state),
   };
 }
 
@@ -148,67 +136,18 @@ function readU64(view, address) {
   return Number(view.getBigUint64(address, true));
 }
 
-function decodeEscaped(bytes) {
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  const decodeCodeUnit = (start) => {
-    if (start + 4 > bytes.length) throw new Error("Truncated JSON Unicode escape");
-    const digits = String.fromCharCode(...bytes.subarray(start, start + 4));
-    const code = Number.parseInt(digits, 16);
-    if (Number.isNaN(code)) throw new Error("Invalid JSON Unicode escape");
-    return code;
-  };
-  let result = "";
-  let segmentStart = 0;
-
-  for (let index = 0; index < bytes.length; index += 1) {
-    if (bytes[index] !== 92) continue;
-
-    result += decoder.decode(bytes.subarray(segmentStart, index));
-    const escaped = bytes[index + 1];
-    const replacements = {
-      34: '"',
-      47: "/",
-      92: "\\",
-      98: "\b",
-      102: "\f",
-      110: "\n",
-      114: "\r",
-      116: "\t",
-    };
-
-    if (escaped !== 117) {
-      if (!(escaped in replacements)) throw new Error("Invalid JSON escape in borrowed text");
-      result += replacements[escaped];
-      index += 1;
-      segmentStart = index + 1;
-      continue;
+function decodeEscaped(bytes, step) {
+  let state = 0n, result = "";
+  for (const char of new TextDecoder("utf-8", {fatal: true}).decode(bytes)) {
+    state = step(state, BigInt(char.codePointAt(0)));
+    if (state < 0n) throw new Error("Invalid JSON escape in borrowed text");
+    if (state <= 0x10ffffn) {
+      result += String.fromCodePoint(Number(state));
+      state = 0n;
     }
-
-    const code = decodeCodeUnit(index + 2);
-    index += 5;
-
-    if (code >= 0xdc00 && code <= 0xdfff) {
-      throw new Error("Lone low surrogate in JSON Unicode escape");
-    }
-    if (code >= 0xd800 && code <= 0xdbff) {
-      if (index + 6 >= bytes.length || bytes[index + 1] !== 92 || bytes[index + 2] !== 117) {
-        throw new Error("High surrogate is not followed by a low surrogate");
-      }
-      const low = decodeCodeUnit(index + 3);
-      if (low < 0xdc00 || low > 0xdfff) {
-        throw new Error("High surrogate is not followed by a low surrogate");
-      }
-      result += String.fromCodePoint(0x10000 + ((code - 0xd800) << 10) + low - 0xdc00);
-      index += 6;
-      segmentStart = index + 1;
-      continue;
-    }
-
-    result += String.fromCodePoint(code);
-    segmentStart = index + 1;
   }
-
-  return result + decoder.decode(bytes.subarray(segmentStart));
+  if (state) throw new Error("Incomplete JSON escape in borrowed text");
+  return result;
 }
 
 function readText(view, pointer, atlasBytes) {
@@ -225,7 +164,7 @@ function readText(view, pointer, atlasBytes) {
   }
   return readU32(view, pointer + TEXT.encoded) === 0
     ? new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-    : decodeEscaped(bytes);
+    : decodeEscaped(bytes, view.decodeScalar);
 }
 
 function runtimeElements() {
@@ -396,6 +335,7 @@ export async function runAtlasWasm() {
     if (scanResult !== 1) throw new Error("Structural MNCS stream rejected the Atlas byte stream (code " + scanResult + ")");
     const typedModel = modelAtlas(model.instance, atlasBytes);
     const validated = validatePlan(typedModel, elements, functionExport(policy.instance.exports, "render_valid"));
+    validated.view.decodeScalar = functionExport(policy.instance.exports, "json_scalar");
     applyPlan(validated, atlasBytes, scanResult);
   } catch (caught) {
     const message = caught instanceof Error ? caught.message : String(caught);

@@ -9,6 +9,8 @@ Content identity reuses the registry's canonical bytes: one definition of
 from __future__ import annotations
 
 import hashlib
+import os
+from itertools import groupby
 from typing import Any
 
 from registry.model import canonical_bytes
@@ -53,35 +55,41 @@ def _fields(row: dict, target: str, source: str | None = None) -> dict:
         PLAN[target].split(), PLAN[source or target].split(), strict=True)}
 
 
+def _matches(rows):
+    if os.environ.get("MNCS_ATLAS_NATIVE_RULES"):
+        from .native_records import join
+
+        yield from join(rows)
+        return
+    for _, group in groupby(rows, key=lambda row: row[0]):
+        selected = [None, None, None]
+        for _, kind, value in group:
+            if kind != 1 or selected[kind] is None:
+                selected[kind] = value
+        if selected[0] or selected[1]:
+            yield selected
+
+
 def _project_ecosystem(bundle: SourceBundle) -> dict[str, Any]:
     catalog = _as_dict(_payload(bundle.by_id("atlas-catalog")))
-    catalog_projects = {
-        str(entry.get("id")): entry
-        for entry in _as_list(catalog.get("projects"))
-        if isinstance(entry, dict) and isinstance(entry.get("id"), str)
-    }
     manifests = _as_list(_payload(bundle.by_id("workspace-manifests")))
-    by_repo_name = {}
-    for row in manifests:
-        if not isinstance(row, dict):
-            continue
-        manifest = _as_dict(row.get("manifest"))
-        name = manifest.get("repository")
-        if isinstance(name, str):
-            by_repo_name.setdefault(name, row)
     participation = _as_dict(_payload(bundle.by_id("commons-participation")))
-    participation_by_id = {
-        str(entry.get("id")): entry
-        for entry in _as_list(participation.get("projects"))
-        if isinstance(entry, dict) and isinstance(entry.get("id"), str)
-    }
-
-    projects: list[dict[str, Any]] = []
-    for project_id in sorted(set(catalog_projects) | set(by_repo_name)):
-        entry = catalog_projects.get(project_id, {})
-        observed = by_repo_name.get(project_id)
+    streams = (_as_list(catalog.get("projects")), manifests, _as_list(participation.get("projects")))
+    rows = []
+    for kind, stream in enumerate(streams):
+        for row in stream:
+            if isinstance(row, dict):
+                key = _as_dict(row.get("manifest")).get("repository") if kind == 1 else row.get("id")
+                if isinstance(key, str):
+                    rows.append((key, kind, row))
+    rows.sort(key=lambda item: item[0])
+    projects, catalog_ids = [], set()
+    for declaration, observed, participant in _matches(rows):
+        entry, part = declaration or {}, participant or {}
         manifest = _as_dict(observed.get("manifest")) if observed else {}
-        part = participation_by_id.get(project_id, {})
+        project_id = entry["id"] if declaration else manifest["repository"]
+        if declaration:
+            catalog_ids.add(project_id)
         lifecycle = normalize_lifecycle(entry.get("lifecycle"))
         declarations = {}
         for key in PLAN["status_fields"].split():
@@ -130,7 +138,7 @@ def _project_ecosystem(bundle: SourceBundle) -> dict[str, Any]:
         for row in manifests
         if isinstance(row, dict)
         and row.get("status") == "present"
-        and str(_as_dict(row.get("manifest")).get("repository", "")) not in catalog_projects
+        and str(_as_dict(row.get("manifest")).get("repository", "")) not in catalog_ids
     )
     return {
         "project_count": len(projects),

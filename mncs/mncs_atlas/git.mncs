@@ -1,0 +1,35 @@
+mncs 0.19;
+module mncs_atlas.git;
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as writer;
+
+// A full object ID fixes the pushed source even if HEAD advances. Only
+// literal branch destinations are allowed. Git validates full ref syntax.
+fn destination(branch: [byte; up_to 1024], commit: [byte; up_to 1024]) -> (result: [byte; up_to 1024]) {
+    if branch.len == 0 || (commit.len != 40 && commit.len != 64) { return []; }
+    iterate i over commit carrying valid: bool = true {
+        let c: byte = commit[i];
+        next valid = valid && ((c >= 48 && c <= 57) || (c >= 97 && c <= 102));
+    }
+    if !valid { return []; }
+    iterate i over branch carrying safe: bool = true {
+        let c: byte = branch[i];
+        next safe = safe && c > 32 && c != 127 && c != 58 && c != 42 && c != 92;
+    }
+    if !safe { return []; }
+    // :refs/heads/
+    let prefix: ByteWriter = writer.append(writer.append(writer.open(), commit), [58,114,101,102,115,47,104,101,97,100,115,47]);
+    return writer.finish(writer.append(prefix, branch));
+}
+
+// Portable effect request for environments without a process provider.
+// NUL separation is lossless, and no shell ever interprets the result.
+fn transport(context: ApplicationContext) -> (result: ApplicationExit) {
+    if context.argv_count != 2 { return app.failure([97,114,103,118], 2); }
+    let refspec: [byte; up_to 1024] = destination(context.argv[0], context.argv[1]);
+    if refspec.len == 0 { return app.failure([114,101,102], 3); }
+    // push NUL origin NUL
+    let args: ByteWriter = writer.append(writer.append(writer.open(), [112,117,115,104,0,111,114,105,103,105,110,0]), refspec);
+    if !args.ok { return app.failure([108,105,109,105,116], 3); }
+    return app.success(writer.finish(args));
+}

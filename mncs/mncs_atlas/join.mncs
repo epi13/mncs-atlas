@@ -1,0 +1,40 @@
+mncs 0.19;
+module mncs_atlas.join;
+use mncs.std.byte_cursor.v1 as cursor;
+
+// One-based positions in a stable, byte-sorted stream. Zero means absent.
+// Catalog and participation use the last declaration, workspace the first.
+record Match { catalog: u64, checkout: u64, participation: u64 }
+record Group { current: Match, rows: [Match; 512], count: u64 }
+
+fn blank() -> (result: Match) {
+    return Match { catalog: 0, checkout: 0, participation: 0 };
+}
+
+fn accept(row: Match, kind: byte, position: u64) -> (result: Match) {
+    if kind == 0 { return Match { ..row, catalog: position }; }
+    if kind == 1 && row.checkout == 0 { return Match { ..row, checkout: position }; }
+    if kind == 2 { return Match { ..row, participation: position }; }
+    return row;
+}
+
+fn merge(keys: [[byte; up_to 128]; up_to 512], kinds: [byte; up_to 512]) -> (result: [Match; up_to 512]) {
+    if keys.len != kinds.len { return []; }
+    let empty: Match = blank();
+    iterate i over keys carrying state: Group = Group { current: empty, rows: [empty; 512], count: 0 } {
+        if kinds[i] > 2 { return []; }
+        let item: Match = accept(state.current, kinds[i], i + 1);
+        let key: [byte; up_to 128] = keys[i];
+        let following: [byte; up_to 128] = keys[select(i + 1 < keys.len, i + 1, i)];
+        let relation: SpanOrder = cursor.compare(key, 0, key.len, following, 0, following.len);
+        if !relation.valid || (!relation.equal && !relation.less) { return []; }
+        let last: bool = i + 1 == keys.len || relation.less;
+        let emit: bool = last && (item.catalog != 0 || item.checkout != 0);
+        next state = Group {
+            current: select(last, empty, item),
+            rows: replace(state.rows, state.count, item),
+            count: state.count + select(emit, 1, 0)
+        };
+    }
+    return state.rows[0..state.count];
+}

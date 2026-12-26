@@ -47,6 +47,106 @@
   "movement": "changed_capabilities added_contracts removed_contracts",
   "pressure_fields": "capability domain severity",
   "pressure_limit": 100,
+  "project_card": [
+    {
+      "field": "name",
+      "gate": 0,
+      "label": "",
+      "operation": 1,
+      "parent": 0
+    },
+    {
+      "field": "id",
+      "gate": 0,
+      "label": " ",
+      "operation": 2,
+      "parent": 1
+    },
+    {
+      "field": "purpose",
+      "gate": 1,
+      "label": "",
+      "operation": 3,
+      "parent": 0
+    },
+    {
+      "field": "",
+      "gate": 0,
+      "label": "",
+      "operation": 4,
+      "parent": 0
+    },
+    {
+      "field": "lifecycle",
+      "gate": 0,
+      "label": "",
+      "operation": 5,
+      "parent": 4
+    },
+    {
+      "field": "category",
+      "gate": 0,
+      "label": " \u00b7 ",
+      "operation": 0,
+      "parent": 4
+    },
+    {
+      "field": "authority_class",
+      "gate": 0,
+      "label": " \u00b7 ",
+      "operation": 0,
+      "parent": 4
+    },
+    {
+      "field": "maturity",
+      "gate": 0,
+      "label": " \u00b7 maturity ",
+      "operation": 0,
+      "parent": 4
+    },
+    {
+      "field": "",
+      "gate": 0,
+      "label": "",
+      "operation": 4,
+      "parent": 0
+    },
+    {
+      "field": "repository",
+      "gate": 0,
+      "label": "repository ",
+      "operation": 6,
+      "parent": 9
+    },
+    {
+      "field": "manifest.revision",
+      "gate": 2,
+      "label": "manifest rev ",
+      "operation": 0,
+      "parent": 9
+    },
+    {
+      "field": "",
+      "gate": -2,
+      "label": "no manifest",
+      "operation": 0,
+      "parent": 9
+    },
+    {
+      "field": "participation.state",
+      "gate": 4,
+      "label": " \u00b7 participation ",
+      "operation": 0,
+      "parent": 9
+    },
+    {
+      "field": "",
+      "gate": 8,
+      "label": " \u00b7 not in local workspace",
+      "operation": 0,
+      "parent": 9
+    }
+  ],
   "project_fields": "category role",
   "reason_codes": [
     2,

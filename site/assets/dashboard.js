@@ -68,25 +68,25 @@
     return item;
   };
   const projectCard = project => {
-    const item = card(project.name || project.id, "article");
-    item.firstChild.append(" ", el("code", project.id));
+    const nodes = [el("article", null, "card")];
     const flags = rule("project__flags", !!project.purpose && project.purpose !== "unknown",
       project.manifest?.status === "present", !!project.participation?.state, !!project.observed_in_workspace);
-    if (flags & 1) item.append(el("p", project.purpose));
-    const meta = el("p", null, "meta");
-    meta.append(pill(states[state(project.lifecycle)]), " · ", project.category || "unknown",
-      " · ", project.authority_class || "unknown", " · maturity ", project.maturity || "unknown");
-    const links = el("p", null, "meta");
-    if (project.repository && /^https?:\/\//i.test(project.repository)) {
-      const link = el("a", "repository");
-      link.href = new URL(project.repository).href;
-      links.append(link, " ");
+    for (const {parent, operation, gate, field, label} of plan.project_card) {
+      const target = nodes[parent];
+      nodes.push(null);
+      if (!rule("card__enabled", flags, gate)) continue;
+      const value = field.length ? field.split(".").reduce((row, key) => row?.[key], project) ?? "unknown" : "";
+      if (operation === 0) { target.append(label + value); continue; }
+      if (operation === 6 && !/^https?:\/\//i.test(value)) continue;
+      const child = operation === 5 ? pill(states[state(value)])
+        : el([null, "h3", "code", "p", "p", null, "a"][operation],
+             operation === 6 ? label : value, operation === 4 ? "meta" : "");
+      if (operation === 6) child.href = new URL(value).href;
+      else if (label.length) target.append(label);
+      target.append(child);
+      nodes[nodes.length - 1] = child;
     }
-    links.append(flags & 2 ? "manifest rev " + project.manifest.revision : "no manifest");
-    if (flags & 4) links.append(" · participation " + project.participation.state);
-    if (flags & 8) links.append(" · not in local workspace");
-    item.append(meta, links);
-    return item;
+    return nodes[0];
   };
   const grid = byId("dash-projects");
   const filter = byId("filter-projects");

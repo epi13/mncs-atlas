@@ -1,0 +1,13 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs_atlas.publish",
+  "source": "publish.mncs",
+  "module": "mncs_atlas.publish",
+  "entry_function": "publish",
+  "profile": "0.19",
+  "libraries": [],
+  "environment_keys": [],
+  "required_capabilities": [
+    "atlas_git"
+  ]
+}

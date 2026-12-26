@@ -192,8 +192,8 @@ Dashboard semantics: the dashboard (`dashboard.html`, data in `dashboard.json`) 
 
 `mncs/mncs_atlas/projection_policy.mncs` implements source availability,
 owning-verifier status, declared lifecycle and implementation classification,
-and the seven-day journal window as executable MNCS functions. The Python host decodes
-the existing JSON vocabulary, formats explanations, and converts timestamps.
+and the seven-day journal window as executable MNCS functions. Python formats explanations, converts timestamps and handles the remaining
+heterogeneous inputs and offline compatibility path.
 The scalar ABI is exercised through `mncs call`.
 
 Select native execution explicitly with a current compatible compiler:
@@ -227,7 +227,30 @@ again, and performs Git operations. MNCS selects refusal, unchanged, local
 refresh or publication from the observed facts. Publication requires an
 attached branch and an explicit request. A failed push leaves the local
 commit available for inspection and a manual retry. Refresh never resets
-the working tree. The schedule and Git transport remain host operations.
+the working tree.
+
+With native rules selected, `inputs.mncs` reads the catalog and Commons
+participation files under separate repository roots. The runtime decodes
+the declared record fields and reports the digest of the bytes read.
+Missing files retain missing status. A failed grant, invalid typed input
+or unexpected receipt stops projection. Each source admits up to 256 rows.
+The current catalog shape has no maturity field and reports it as unknown.
+Extend the typed projection before adopting a catalog with explicit maturity.
+
+Python enumerates directories, handles variant manifests and prepares a
+stable UTF-8 key order. `join.mncs` groups up to 512 rows with 128-byte
+keys. It chooses the last catalog and participation entries and first
+checkout, excluding participation-only groups. The browser uses the
+MNCS project card plan and WASM visibility rules. JavaScript still owns
+network access, dashboard JSON transport, DOM calls, URL checks and events.
+The homepage uses WASM for escape and surrogate-pair decoding.
+
+`git.mncs` binds the full object ID to a branch refspec. In native mode
+the default argv adapter verifies the exact push request and invokes Git
+without a shell. The process adapter grants `publish.mncs` the resolved
+Git executable with bounded output and a deadline. Neither route grants
+force push. Branch inspection, staging, committing, scheduling and actual
+network transport still require host facilities.
 
 ### Regeneration
 

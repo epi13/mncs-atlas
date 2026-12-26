@@ -227,6 +227,12 @@ def discover(
         root = roots[repo]
         if root is None:
             source = Source(name, display, None, "missing", name.split("-")[0] + " checkout not found")
+        elif (os.environ.get("MNCS_ATLAS_NATIVE_RULES") and spec["slot"] in ("catalog", "participation")
+              and (root / relative).is_file()):
+            from .native_records import read_input
+
+            identity, payload = read_input(root, spec)
+            source = Source(name, display, identity, "present", "readable", payload)
         elif spec["slot"] == "journal":
             events = root / relative
             source = journal_head(path.name for path in events.iterdir() if path.is_file()) if events.is_dir() else journal_head(())

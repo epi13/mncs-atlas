@@ -1,6 +1,13 @@
 """Scalar ABI fixtures shared by compilation and execution tests."""
 
+UNIT = 1 << 32
 POLICY_CASES = {
+    "card_enabled": [((7, 1), 1), ((7, -2), 0), ((8, -2), 1), ((8, 8), 1), ((9, 3), 0)],
+    "json_scalar": [((0, 92), UNIT), ((UNIT, 110), 10), ((UNIT, 117), 2 * UNIT),
+                    ((UNIT, 120), -1), ((2 * UNIT, 71), -1), ((0, 34), -1),
+                    ((5 * UNIT + 0xD80, 48), 6 * UNIT), ((5 * UNIT + 0xDC0, 48), -1),
+                    ((6 * UNIT, 92), 7 * UNIT), ((7 * UNIT, 117), 8 * UNIT),
+                    ((11 * UNIT + 0xDE0, 48), 0x10200), ((11 * UNIT + 0xDBF, 70), -1)],
     "render_valid": [((1, 4), 1), ((2, 1), 1), ((2, 2), 1), ((2, 3), 0),
                      ((3, 3), 1), ((4, 5), 1), ((8, 9), 1), ((8, 8), 0), ((9, 10), 0)],
     "publication": [((0, 1, 1, 1, 1), 0), ((1, 0, 1, 1, 1), 0),

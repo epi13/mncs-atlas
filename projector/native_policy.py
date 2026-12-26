@@ -1,6 +1,6 @@
 """Explicit MNCS execution adapter for Atlas's bounded scalar policies.
 
-The host retains JSON decoding, explanatory strings and datetime conversion.
+Host adapters handle typed calls, explanations and timestamps.
 Set MNCS_ATLAS_NATIVE_RULES to an approved mncs executable to select native
 execution. A selected runtime failure propagates; there is no silent fallback.
 The dependency-free Python path remains available for offline site builders.
@@ -12,12 +12,10 @@ from functools import lru_cache
 import json
 import os
 import subprocess
-from pathlib import Path
+from .native_records import ROOT, invoke
 
-SOURCE = Path(__file__).resolve().parents[1] / "mncs" / "mncs_atlas" / "projection_policy.mncs"
-MODULE = "mncs_atlas.projection_policy"
-PIPELINE = json.loads((SOURCE.parents[1] / "pipeline-plan.json").read_text(encoding="utf-8"))
-PLAN = json.loads((SOURCE.parents[2] / "site/assets/projection-plan.json").read_text(encoding="utf-8"))
+PIPELINE = json.loads((ROOT / "mncs/pipeline-plan.json").read_text(encoding="utf-8"))
+PLAN = json.loads((ROOT / "site/assets/projection-plan.json").read_text(encoding="utf-8"))
 
 
 def native_policy(function: str, *arguments: int) -> int | None:
@@ -35,27 +33,13 @@ def _call(binary: str, function: str, arguments: tuple[int, ...]) -> int:
         for argument in arguments
     ]
     try:
-        result = subprocess.run(
-            [binary, "call", str(SOURCE), "--module", MODULE,
-             "--function", function, "--args-json", json.dumps(typed), "--no-cache"],
-            capture_output=True, text=True, timeout=60, check=False,
-        )
+        returned, effects = invoke("projection_policy", function, ROOT, typed, binary=binary)
+        integer = returned["integer"]
+        value = integer["value"]
+        if effects or type(value) is not int or integer["type"] != {"bits": 64, "signed": True}:
+            raise ValueError("invalid result shape")
     except (OSError, subprocess.TimeoutExpired) as error:
         raise RuntimeError("MNCS Atlas policy runtime unavailable for " + function) from error
-    if result.returncode:
-        raise RuntimeError("MNCS Atlas policy execution failed for " + function)
-    try:
-        report = json.loads(result.stdout)
-        call = report["call"]
-        returned = call["returned"]
-        integer = returned[0]["integer"]
-        value = integer["value"]
-        if (report["schema_version"] != "mncs.application-call/1"
-                or report["module"] != MODULE or report["function"] != function
-                or report["status"] != "returned" or call["status"] != "returned"
-                or len(returned) != 1 or type(value) is not int
-                or integer["type"] != {"bits": 64, "signed": True}):
-            raise ValueError("invalid result shape")
     except (ValueError, KeyError, IndexError, TypeError) as error:
         raise RuntimeError("MNCS Atlas policy result is invalid for " + function) from error
     return value

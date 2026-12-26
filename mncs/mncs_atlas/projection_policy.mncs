@@ -145,3 +145,54 @@ fn render_valid(operation: i64, target: i64) -> (result: i64) {
     if operation >= 4 && operation <= 8 { return select(target == operation + 1, 1, 0); }
     return 0;
 }
+
+// Streaming JSON string payload after strict UTF-8 decoding. A scalar is
+// complete at 0..0x10ffff. Larger values carry the next parser state.
+// Phase 1 follows a backslash, 2..5 consume hexadecimal digits, 6 and 7
+// require the second escape, 8..11 finish a UTF-16 surrogate pair.
+fn json_scalar(state: i64, c: i64) -> (result: i64) {
+    let unit: i64 = 4294967296;
+    if c < 0 || c > 1114111 || (c >= 55296 && c <= 57343) { return 0 - 1; }
+    if state == 0 {
+        if c < 32 || c == 34 { return 0 - 1; }
+        return select(c == 92, unit, c);
+    }
+    let phase: i64 = state / unit;
+    let payload: i64 = state % unit;
+    if phase == 1 {
+        if c == 34 || c == 47 || c == 92 { return c; }
+        if c == 98 { return 8; }
+        if c == 102 { return 12; }
+        if c == 110 { return 10; }
+        if c == 114 { return 13; }
+        if c == 116 { return 9; }
+        return select(c == 117, 2 * unit, 0 - 1);
+    }
+    if phase == 6 { return select(c == 92, 7 * unit + payload, 0 - 1); }
+    if phase == 7 { return select(c == 117, 8 * unit + payload, 0 - 1); }
+    if phase < 2 || phase > 11 { return 0 - 1; }
+    let digit: i64 = select(c >= 48 && c <= 57, c - 48,
+        select(c >= 65 && c <= 70, c - 55, select(c >= 97 && c <= 102, c - 87, 0 - 1)));
+    if digit < 0 { return 0 - 1; }
+    let value: i64 = payload * 16 + digit;
+    if phase == 5 {
+        if value >= 55296 && value <= 56319 { return 6 * unit + value - 55296; }
+        return select(value >= 56320 && value <= 57343, 0 - 1, value);
+    }
+    if phase == 11 {
+        let low: i64 = value % 65536;
+        if low < 56320 || low > 57343 || value / 65536 > 1023 { return 0 - 1; }
+        return 65536 + (value / 65536) * 1024 + low - 56320;
+    }
+    return (phase + 1) * unit + value;
+}
+
+// Signed gates from the typed project card. Unknown gates never enable
+// a command. The zero gate always emits a structural node.
+fn card_enabled(flags: i64, gate: i64) -> (result: i64) {
+    if flags < 0 || flags > 15 { return 0; }
+    if gate == 0 { return 1; }
+    if gate == 0 - 2 { return 1 - ((flags / 2) % 2); }
+    if gate == 1 || gate == 2 || gate == 4 || gate == 8 { return (flags / gate) % 2; }
+    return 0;
+}
