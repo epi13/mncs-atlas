@@ -18,6 +18,7 @@ from registry.model import canonical_bytes
 
 from . import PROJECTOR_ID, PROJECTOR_VERSION
 from .project import semantic_hash
+from .native_policy import PLAN
 
 DASHBOARD_JSON = Path("site/dashboard.json")
 DASHBOARD_HTML = Path("site/dashboard.html")
@@ -70,19 +71,10 @@ def noscript_table(payload: dict[str, Any]) -> str:
     """Static fallback: ecosystem + provenance summary as plain HTML."""
     ecosystem = payload.get("ecosystem", {})
     projects = ecosystem.get("projects", []) if isinstance(ecosystem, dict) else []
-    rows = []
-    for entry in projects:
-        if not isinstance(entry, dict):
-            continue
-        rows.append(
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>".format(
-                html.escape(str(entry.get("id", ""))),
-                html.escape(str(entry.get("category", ""))),
-                html.escape(str(entry.get("lifecycle", ""))),
-                html.escape(str(entry.get("authority_class", ""))),
-                html.escape(str(entry.get("maturity", ""))),
-            )
-        )
+    columns = PLAN["columns"].split()
+    rows = ["<tr>" + "".join(f"<td>{html.escape(str(entry.get(key, '')))}</td>"
+                             for key in columns) + "</tr>"
+            for entry in projects if isinstance(entry, dict)]
     freshness = payload.get("freshness", {})
     semantic = payload.get("semantic_hash", "")
     return (

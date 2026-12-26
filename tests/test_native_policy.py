@@ -7,47 +7,32 @@ from unittest.mock import patch
 
 from projector import rules
 from projector.discover import discover
-from projector.native_policy import native_policy
+from projector.native_policy import PLAN, native_policy
 from projector.project import project
-
-
-POLICY_CASES = {
-    "freshness": [((0, 0), 0), ((0, 3), 0), ((1, 3), 1),
-                  ((3, 3), 2), ((4, 3), 0), ((-1, 3), 0)],
-    "verification": [((code,), code if code in (1, 2) else 0)
-                     for code in range(-1, 5)],
-    "lifecycle": [((code,), code if 1 <= code <= 7 else 0)
-                  for code in range(-1, 10)],
-    "implementation": [((code,), code if 1 <= code <= 6 else 0)
-                       for code in range(-1, 9)],
-    "journal_window": [((-1,), -1), ((0,), 0), ((1,), 1),
-                       ((604798999999,), 604798999999),
-                       ((604799000000,), 604799000000),
-                       ((604799000001,), 604799000000)],
-}
-
-def policy_corpus():
-    def integer(value):
-        return {"integer": {"value": value, "type": {"bits": 64, "signed": True}}}
-
-    cases = []
-    for function, rows in POLICY_CASES.items():
-        for index, (arguments, expected) in enumerate(rows):
-            cases.append({
-                "id": f"{function}-{index}",
-                "request": {
-                    "schema_version": "0.1",
-                    "target": {"module": "mncs_atlas.projection_policy", "function": function},
-                    "arguments": [integer(argument) for argument in arguments],
-                    "step_budget": 4096,
-                },
-                "expected": [integer(expected)],
-                "expected_status": "returned",
-            })
-    return {"schema_version": "0.1", "name": "atlas-projection-policy-v1", "cases": cases}
+from tests.projection_cases import POLICY_CASES
 
 
 class NativePolicyTests(unittest.TestCase):
+    def test_reason_precedence(self):
+        for code, expected in [(None, "declaration without result feed"),
+                               ("UNKNOWN", "owner unavailable"),
+                               ("PASS", "declared by owning verifier"),
+                               ("FAIL", "declared by owning verifier"),
+                               ("future", "declaration without result feed")]:
+            result = rules.verification_state({"verdict": code, "surface": "x",
+                                               "reason": "owner unavailable"})
+            self.assertEqual(result["reason"], expected)
+            self.assertEqual(result["state"], code if code in ("PASS", "FAIL") else "UNKNOWN")
+
+    def test_offline_vocabulary_and_pressure_boundary(self):
+        self.assertEqual(PLAN["pressure_limit"], 100)
+        self.assertEqual(PLAN["journal_limit"], 604799000000)
+        for label in PLAN["lifecycles"].split():
+            self.assertEqual(rules.normalize_lifecycle(label)["lifecycle"], label)
+        for label in PLAN["implementations"].split():
+            self.assertEqual(rules.classify_implementation(label)["state"], label)
+        self.assertEqual(rules.stable_key({"contract_identity": "later", "id": "first"}), "first")
+
     def test_selected_unavailable_runtime_fails_closed(self):
         with patch.dict(os.environ, {"MNCS_ATLAS_NATIVE_RULES": "/missing/mncs"}):
             with self.assertRaisesRegex(RuntimeError, "runtime unavailable"):

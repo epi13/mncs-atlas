@@ -24,6 +24,8 @@ MIRROR_PATHS = (
     "assets/styles.css",
     "assets/app.js",
     "assets/dashboard.js",
+    "assets/projection-plan.json",
+    "assets/projection-policy.wasm",
     "assets/atlas-wasm.css",
     "assets/atlas-wasm.js",
     "assets/atlas-json-scan.wasm",

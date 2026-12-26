@@ -1,253 +1,164 @@
-/* MNCS Atlas dashboard renderer: dependency-free projection viewer.
- *
- * Reads dashboard.json (same directory) and fills the section shells in
- * dashboard.html. Every UNKNOWN is rendered explicitly; no field implies
- * more than its source declares. No frameworks, no network beyond the
- * single same-origin JSON fetch.
- */
-(function () {
-  "use strict";
-
-  function el(tag, text, cls) {
-    var node = document.createElement(tag);
-    if (text !== undefined && text !== null) node.textContent = text;
+// Transport, Unicode matching, URL safety and DOM operations. The same MNCS
+// sources supply the offline projection plan and the browser's scalar rules.
+(async () => {
+  const byId = id => document.getElementById(id);
+  const load = async (path, type = "json") => {
+    const response = await fetch(path, {cache: "no-store"});
+    if (!response.ok) throw Error(path + " HTTP " + response.status);
+    return response[type]();
+  };
+  const [documentData, plan, bytes] = await Promise.all([
+    load("dashboard.json"), load("assets/projection-plan.json"),
+    load("assets/projection-policy.wasm", "arrayBuffer")
+  ]);
+  const {instance} = await WebAssembly.instantiate(bytes, {});
+  const rule = (name, ...args) => Number(
+    instance.exports["mncs_mncs__atlas_projection__policy__" + name](...args.map(BigInt))
+  );
+  const {projection: data, envelope} = documentData;
+  if (!data?.semantic_hash || data.semantic_hash !== documentData.semantic_hash)
+    throw Error("projection identity mismatch");
+  const fields = key => plan[key].split(" ");
+  if (rule("pressure__limit") !== plan.pressure_limit) throw Error("projection policy mismatch");
+  const states = fields("lifecycles");
+  const state = value => rule("lifecycle", states.indexOf(value));
+  const el = (tag, content, cls) => {
+    const node = document.createElement(tag);
     if (cls) node.className = cls;
+    if (content != null) node.append(String(content));
     return node;
+  };
+  const pill = value => {
+    const key = String(value || "unknown").toLowerCase();
+    const code = key === "fail" ? 8 : states.includes(key) ? state(key) : 9;
+    return el("span", value, ["pill", "pill unknown", "pill retired", "pill active", "pill fail"][rule("badge", code)]);
+  };
+  const digest = text => typeof text === "string" ? text.split(":").pop().slice(0, 12) : "unknown";
+  const metric = (label, count) => {
+    const item = el("span", null, "metric");
+    item.append(el("strong", count), " " + label);
+    return item;
+  };
+  const labels = plan.labels.split("|");
+  const counts = fields("counts");
+  const metrics = fields("metrics").map((path, index) => {
+    const [section, list] = path.split(".");
+    const group = data[section];
+    const count = group[counts[index]];
+    if (!Array.isArray(group[list]) || !Number.isSafeInteger(count)) throw Error("invalid " + path);
+    const result = rule("metric", count, group[list].length, Number(section === "pressures" && group.truncated === true));
+    if (result < 0) throw Error("inconsistent " + path);
+    return metric(labels[index], result);
+  });
+  const readable = data.sources.filter(source => source.status === "present").length;
+  const availability = fields("availability")[rule("freshness", readable, data.sources.length)];
+  if (availability !== data.freshness.status) throw Error("inconsistent source availability");
+
+  const table = (id, rows, cells) => {
+    const body = byId(id).tBodies[0];
+    for (const row of rows) {
+      const tr = body.insertRow();
+      for (const value of cells(row)) tr.insertCell().textContent = value ?? "";
+    }
+  };
+  const columns = key => row => fields(key).map(field => row[field]);
+  const card = (title, tag = "div") => {
+    const item = el(tag, null, "card");
+    item.append(el("h3", title));
+    return item;
+  };
+  const projectCard = project => {
+    const item = card(project.name || project.id, "article");
+    item.firstChild.append(" ", el("code", project.id));
+    if (project.purpose && project.purpose !== "unknown") item.append(el("p", project.purpose));
+    const meta = el("p", null, "meta");
+    meta.append(pill(states[state(project.lifecycle)]), " · ", project.category || "unknown",
+      " · ", project.authority_class || "unknown", " · maturity ", project.maturity || "unknown");
+    const links = el("p", null, "meta");
+    if (project.repository && /^https?:\/\//i.test(project.repository)) {
+      const link = el("a", "repository");
+      link.href = new URL(project.repository).href;
+      links.append(link, " ");
+    }
+    const manifest = project.manifest;
+    links.append(manifest?.status === "present" ? "manifest rev " + manifest.revision : "no manifest");
+    if (project.participation?.state) links.append(" · participation " + project.participation.state);
+    if (!project.observed_in_workspace) links.append(" · not in local workspace");
+    item.append(meta, links);
+    return item;
+  };
+  const grid = byId("dash-projects");
+  const filter = byId("filter-projects");
+  const lifecycle = byId("filter-lifecycle");
+  const projects = data.ecosystem.projects.map(project => ({
+    card: projectCard(project), state: state(project.lifecycle),
+    text: columns("search")(project).join(" ").toLowerCase()
+  }));
+  for (const label of [...new Set(projects.map(p => states[p.state]))].sort())
+    lifecycle.add(new Option(label, label));
+  function draw() {
+    const query = filter.value.toLowerCase();
+    const wanted = states.indexOf(lifecycle.value);
+    const cards = projects.filter(p => rule("visible", p.state, wanted, Number(p.text.includes(query))));
+    grid.replaceChildren(...cards.map(p => p.card));
+    if (!cards.length) grid.append(el("p", "No projects match this filter.", "meta"));
   }
+  filter.addEventListener("input", draw);
+  lifecycle.addEventListener("change", draw);
+  draw();
+  const extra = data.ecosystem.observed_but_uncatalogued;
+  if (extra.length) grid.after(el("p", "Observed in workspace but not in the Atlas catalog: " + extra.join(", "), "meta"));
 
-  function code(text) {
-    return el("code", text);
+  const {relationships, implementation, pressures, verification, movement} = data;
+  table("dash-edges", relationships.commons_edges, e =>
+    [e.producer, e.consumer, e.contract + " rev " + e.contract_revision, e.provenance]);
+  const registry = relationships.atlas_registry;
+  byId("dash-edge-note").textContent = "Atlas registry revision " + (registry?.registry_revision ?? "unknown")
+    + " · " + (registry?.edge_count ?? "unknown") + " registry edges. " + relationships.commons_limitations.join(" ");
+  table("dash-capabilities", data.capabilities.capabilities, columns("capabilities"));
+  const impl = byId("dash-implementation");
+  for (const decl of implementation.declarations) {
+    const item = card(decl.source + ": " + (decl.declared_status || decl.status));
+    const meta = el("p", null, "meta");
+    const code = rule("implementation", fields("implementations").indexOf(decl.classification?.state));
+    meta.append(pill(fields("implementations")[code]), " " + (decl.classification?.reason || decl.reason || ""));
+    item.append(meta);
+    if (decl.canonical_entrypoint) item.append(el("p", "Entry: " + decl.canonical_entrypoint, "meta"));
+    impl.append(item);
   }
-
-  function pill(text) {
-    var lowered = String(text || "unknown").toLowerCase();
-    var cls = "pill";
-    if (lowered === "unknown") cls += " unknown";
-    else if (lowered === "retired" || lowered === "deprecated" || lowered === "historical") cls += " retired";
-    else if (lowered === "active") cls += " active";
-    else if (lowered === "fail") cls += " fail";
-    return el("span", text, cls);
+  impl.append(el("p", "Per-project states: " + implementation.per_project_states + " — " + implementation.per_project_reason, "meta"));
+  for (const repo of Object.keys(pressures.by_repository).sort())
+    byId("dash-pressure-counts").append(metric(repo, pressures.by_repository[repo]));
+  table("dash-pressure-table", pressures.listed, p => [
+    p.id, p.repositories.join(", "), (p.capability || "") + (p.domain ? " / " + p.domain : "")
+      + (p.title ? " — " + p.title : ""), p.status
+  ]);
+  byId("dash-pressure-note").textContent = (pressures.lifecycle_note || "") +
+    (pressures.truncated ? " · list capped at " + pressures.listed.length + " of " + pressures.total + "." : "");
+  const verdicts = fields("verdicts");
+  table("dash-verification", verification.declared_checks, check => columns("checks")({
+    ...check, state: verdicts[rule("verification", verdicts.indexOf(check.state))]
+  }));
+  byId("dash-verification-note").textContent = verification.banner;
+  byId("dash-freshness").append(pill(availability), " " + data.freshness.reason);
+  table("dash-sources", data.sources, source => columns("sources")({...source, content_sha256: digest(source.content_sha256)}));
+  for (const [i, delta] of movement.deltas.entries()) {
+    const item = card("Delta " + (i + 1) + ": " + digest(delta.current));
+    const list = el("ul");
+    for (const key of fields("movement"))
+      if (delta[key]?.length) list.append(el("li", key + ": " + delta[key].join(", ")));
+    for (const change of delta.ownership_changes || []) list.append(el("li", "ownership: " + JSON.stringify(change)));
+    item.append(list);
+    byId("dash-movement").append(item);
   }
-
-  function metric(label, value) {
-    var span = el("span", null, "metric");
-    span.appendChild(el("strong", String(value)));
-    span.appendChild(document.createTextNode(" " + label));
-    return span;
-  }
-
-  function row(cells) {
-    var tr = document.createElement("tr");
-    cells.forEach(function (cell) {
-      var td = document.createElement("td");
-      if (cell && cell.nodeType) td.appendChild(cell);
-      else td.textContent = cell === undefined || cell === null ? "" : String(cell);
-      tr.appendChild(td);
-    });
-    return tr;
-  }
-
-  function shortDigest(digest) {
-    if (typeof digest !== "string") return "unknown";
-    var parts = digest.split(":");
-    var hex = parts.length > 1 ? parts[parts.length - 1] : digest;
-    return hex.slice(0, 12);
-  }
-
-  function projectCard(entry) {
-    var card = el("article", null, "card");
-    var title = el("h3");
-    title.appendChild(document.createTextNode(entry.name || entry.id));
-    title.appendChild(document.createTextNode(" "));
-    title.appendChild(code(entry.id));
-    card.appendChild(title);
-    if (entry.purpose && entry.purpose !== "unknown") {
-      card.appendChild(el("p", entry.purpose));
-    }
-    var meta = el("p", null, "meta");
-    meta.appendChild(pill(entry.lifecycle));
-    meta.appendChild(document.createTextNode(" · " + (entry.category || "unknown")));
-    meta.appendChild(document.createTextNode(" · " + (entry.authority_class || "unknown")));
-    if (entry.maturity && entry.maturity !== "unknown") {
-      meta.appendChild(document.createTextNode(" · maturity " + entry.maturity));
-    } else {
-      meta.appendChild(document.createTextNode(" · maturity unknown"));
-    }
-    card.appendChild(meta);
-    var links = el("p", null, "meta");
-    if (entry.repository) {
-      var repo = el("a", "repository");
-      repo.href = entry.repository;
-      links.appendChild(repo);
-      links.appendChild(document.createTextNode(" "));
-    }
-    var manifest = entry.manifest;
-    if (manifest && manifest.status === "present") {
-      links.appendChild(document.createTextNode("manifest rev " + manifest.revision));
-    } else {
-      links.appendChild(document.createTextNode("no manifest"));
-    }
-    if (entry.participation && entry.participation.state) {
-      links.appendChild(document.createTextNode(" · participation " + entry.participation.state));
-    }
-    if (!entry.observed_in_workspace) {
-      links.appendChild(document.createTextNode(" · not in local workspace"));
-    }
-    card.appendChild(links);
-    return card;
-  }
-
-  function render(projection) {
-    var envelope = projection;
-    var data = projection.projection || projection;
-
-    var metrics = document.getElementById("dash-metrics");
-    metrics.textContent = "";
-    metrics.appendChild(metric("projects", (data.ecosystem || {}).project_count || 0));
-    metrics.appendChild(metric("commons edges", (data.relationships || {}).commons_edge_count || 0));
-    metrics.appendChild(metric("pressures", ((data.pressures || {}).total || 0)));
-    metrics.appendChild(metric("declared checks", ((data.verification || {}).declared_count || 0)));
-    metrics.appendChild(metric("deltas", ((data.movement || {}).delta_count || 0)));
-
-    var observed = (envelope.envelope || {}).source_epoch || "unknown observation";
-    document.getElementById("dash-provenance").textContent =
-      "Projection " + (data.semantic_hash || "unknown") + " observed at " + observed +
-      " · projector " + ((envelope.envelope || {}).projector || "unknown") + ".";
-    var hashEl = document.getElementById("dash-hash");
-    if (hashEl) hashEl.textContent = data.semantic_hash || "unknown";
-
-    var projects = ((data.ecosystem || {}).projects || []).slice();
-    var lifecycleSelect = document.getElementById("filter-lifecycle");
-    var lifecycles = Array.from(new Set(projects.map(function (p) { return p.lifecycle || "unknown"; }))).sort();
-    lifecycles.forEach(function (lifecycle) {
-      var option = el("option", lifecycle);
-      option.value = lifecycle;
-      lifecycleSelect.appendChild(option);
-    });
-
-    var grid = document.getElementById("dash-projects");
-    var filterText = document.getElementById("filter-projects");
-    function drawProjects() {
-      var query = (filterText.value || "").toLowerCase();
-      var wanted = lifecycleSelect.value;
-      grid.textContent = "";
-      var shown = 0;
-      projects.forEach(function (entry) {
-        var haystack = [entry.id, entry.name, entry.category, entry.lifecycle, entry.authority_class].join(" ").toLowerCase();
-        if (query && haystack.indexOf(query) < 0) return;
-        if (wanted && (entry.lifecycle || "unknown") !== wanted) return;
-        grid.appendChild(projectCard(entry));
-        shown += 1;
-      });
-      if (!shown) grid.appendChild(el("p", "No projects match this filter.", "meta"));
-    }
-    filterText.addEventListener("input", drawProjects);
-    lifecycleSelect.addEventListener("change", drawProjects);
-    drawProjects();
-
-    var uncatalogued = ((data.ecosystem || {}).observed_but_uncatalogued || []);
-    if (uncatalogued.length) {
-      var note = el("p", "Observed in workspace but not in the Atlas catalog: " + uncatalogued.join(", "), "meta");
-      grid.parentNode.insertBefore(note, grid.nextSibling);
-    }
-
-    var edgeBody = document.querySelector("#dash-edges tbody");
-    ((data.relationships || {}).commons_edges || []).forEach(function (edge) {
-      edgeBody.appendChild(row([edge.producer, edge.consumer, edge.contract + " rev " + edge.contract_revision, edge.provenance]));
-    });
-    var limits = ((data.relationships || {}).commons_limitations || []);
-    document.getElementById("dash-edge-note").textContent =
-      "Atlas registry revision " + (((data.relationships || {}).atlas_registry || {}).registry_revision || "unknown") +
-      " · " + (((data.relationships || {}).atlas_registry || {}).edge_count || 0) + " registry edges. " +
-      limits.join(" ");
-
-    var capBody = document.querySelector("#dash-capabilities tbody");
-    ((data.capabilities || {}).capabilities || []).forEach(function (cap) {
-      capBody.appendChild(row([cap.id, cap.owner, cap.kind, cap.lifecycle]));
-    });
-
-    var impl = document.getElementById("dash-implementation");
-    ((data.implementation || {}).declarations || []).forEach(function (decl) {
-      var card = el("div", null, "card");
-      card.appendChild(el("h3", decl.source + ": " + (decl.declared_status || decl.status)));
-      var state = decl.classification || {};
-      var p = el("p", null, "meta");
-      p.appendChild(pill(state.state || "unknown"));
-      p.appendChild(document.createTextNode(" " + (state.reason || decl.reason || "")));
-      card.appendChild(p);
-      if (decl.canonical_entrypoint) card.appendChild(el("p", "Entry: " + decl.canonical_entrypoint, "meta"));
-      impl.appendChild(card);
-    });
-    impl.appendChild(el("p", "Per-project states: " + (data.implementation || {}).per_project_states + " — " + (data.implementation || {}).per_project_reason, "meta"));
-
-    var counts = document.getElementById("dash-pressure-counts");
-    var byRepo = ((data.pressures || {}).by_repository || {});
-    Object.keys(byRepo).sort().forEach(function (repo) {
-      counts.appendChild(metric(repo, byRepo[repo]));
-    });
-    var pressureBody = document.querySelector("#dash-pressure-table tbody");
-    ((data.pressures || {}).listed || []).forEach(function (pressure) {
-      var what = (pressure.capability || "") + (pressure.domain ? " / " + pressure.domain : "");
-      var title = pressure.title ? " — " + pressure.title : "";
-      pressureBody.appendChild(row([
-        pressure.id,
-        (pressure.repositories || []).join(", "),
-        what + title,
-        pressure.status,
-      ]));
-    });
-    document.getElementById("dash-pressure-note").textContent =
-      ((data.pressures || {}).lifecycle_note || "") +
-      (((data.pressures || {}).truncated) ? " · list capped at " + ((data.pressures || {}).listed || []).length + " of " + (data.pressures || {}).total + "." : "");
-
-    var verifyBody = document.querySelector("#dash-verification tbody");
-    ((data.verification || {}).declared_checks || []).forEach(function (check) {
-      verifyBody.appendChild(row([check.identity, check.contract, check.runner, check.state, check.reason]));
-    });
-    document.getElementById("dash-verification-note").textContent = (data.verification || {}).banner || "";
-
-    var fresh = document.getElementById("dash-freshness");
-    var freshness = data.freshness || {};
-    var fp = el("p");
-    fp.appendChild(pill(freshness.status || "unknown"));
-    fp.appendChild(document.createTextNode(" " + (freshness.reason || "")));
-    fresh.appendChild(fp);
-    var sourceBody = document.querySelector("#dash-sources tbody");
-    (data.sources || []).forEach(function (source) {
-      sourceBody.appendChild(row([source.id, source.path, shortDigest(source.content_sha256), source.status]));
-    });
-
-    var movement = document.getElementById("dash-movement");
-    ((data.movement || {}).deltas || []).forEach(function (delta, index) {
-      var card = el("div", null, "card");
-      card.appendChild(el("h3", "Delta " + (index + 1) + ": " + shortDigest(delta.current)));
-      var list = el("ul");
-      ["changed_capabilities", "added_contracts", "removed_contracts"].forEach(function (field) {
-        var items = delta[field] || [];
-        if (items.length) {
-          var item = el("li", field + ": " + items.join(", "));
-          list.appendChild(item);
-        }
-      });
-      (delta.ownership_changes || []).forEach(function (change) {
-        list.appendChild(el("li", "ownership: " + JSON.stringify(change)));
-      });
-      card.appendChild(list);
-      movement.appendChild(card);
-    });
-    if (!((data.movement || {}).deltas || []).length) {
-      movement.appendChild(el("p", "No recorded movement.", "meta"));
-    }
-  }
-
-  fetch("dashboard.json", { cache: "no-store" })
-    .then(function (response) {
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      return response.json();
-    })
-    .then(render)
-    .catch(function (error) {
-      document.getElementById("dash-metrics").textContent =
-        "dashboard.json unavailable (" + error.message + "); static fallback below remains readable.";
-    });
-})();
+  if (!movement.deltas.length) byId("dash-movement").append(el("p", "No recorded movement.", "meta"));
+  byId("dash-hash").textContent = data.semantic_hash;
+  byId("dash-provenance").textContent = "Projection " + data.semantic_hash +
+    (envelope.source_epoch ? " · observed at " + envelope.source_epoch : " · observation time unknown") +
+    " · projector " + envelope.projector + ".";
+  byId("dash-metrics").replaceChildren(...metrics);
+})().catch(error => {
+  document.getElementById("dash-metrics").textContent =
+    "Dashboard unavailable (" + error.message + "). Open the machine projection JSON below.";
+  document.querySelectorAll("section").forEach(section => section.hidden = true);
+});

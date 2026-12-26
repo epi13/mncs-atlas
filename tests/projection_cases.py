@@ -1,0 +1,43 @@
+"""Scalar ABI fixtures shared by compilation and execution tests."""
+
+POLICY_CASES = {
+    "metric": [((0, 0, 0), 0), ((3, 2, 0), -1), ((2, 3, 0), -1),
+               ((101, 100, 1), 101), ((100, 100, 1), -1), ((101, 99, 1), -1)],
+    "visible": [((1, -1, 1), 1), ((1, 0, 1), 0), ((1, 1, 0), 0),
+                ((8, 0, 1), 1), ((2, 2, 1), 1)],
+    "badge": [((i,), value) for i, value in enumerate([1, 3, 0, 0, 0, 2, 2, 2, 4, 0])],
+    "verification_reason": [((i // 2, i % 2), value)
+                            for i, value in enumerate([2, 2, 1, 1, 1, 1, 0, 3])],
+    "freshness": [((0, 0), 0), ((0, 3), 0), ((1, 3), 1),
+                  ((3, 3), 2), ((4, 3), 0), ((-1, 3), 0)],
+    "verification": [((code,), code if code in (1, 2) else 0)
+                     for code in range(-1, 5)],
+    "lifecycle": [((code,), code if 1 <= code <= 7 else 0)
+                  for code in range(-1, 10)],
+    "implementation": [((code,), code if 1 <= code <= 6 else 0)
+                       for code in range(-1, 9)],
+    "journal_window": [((-1,), -1), ((0,), 0), ((1,), 1),
+                       ((604798999999,), 604798999999),
+                       ((604799000000,), 604799000000),
+                       ((604799000001,), 604799000000)],
+}
+
+def policy_corpus():
+    def integer(value):
+        return {"integer": {"value": value, "type": {"bits": 64, "signed": True}}}
+
+    cases = []
+    for function, rows in POLICY_CASES.items():
+        for index, (arguments, expected) in enumerate(rows):
+            cases.append({
+                "id": f"{function}-{index}",
+                "request": {
+                    "schema_version": "0.1",
+                    "target": {"module": "mncs_atlas.projection_policy", "function": function},
+                    "arguments": [integer(argument) for argument in arguments],
+                    "step_budget": 4096,
+                },
+                "expected": [integer(expected)],
+                "expected_status": "returned",
+            })
+    return {"schema_version": "0.1", "name": "atlas-projection-policy-v1", "cases": cases}

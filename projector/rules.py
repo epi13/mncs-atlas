@@ -12,56 +12,22 @@ from __future__ import annotations
 
 from typing import Any
 
-from .native_policy import native_policy
+from .native_policy import PLAN, decision
 
-LIFECYCLES = (
-    "active",
-    "incubating",
-    "experimental",
-    "orientation",
-    "deprecated",
-    "retired",
-    "historical",
-)
-
-# Lifecycle vocabulary the projector accepts from any source.  Anything else
-# is reported, never silently remapped.
-LIFECYCLE_CODES = ("unknown", *LIFECYCLES)
-KNOWN_LIFECYCLES = frozenset(LIFECYCLE_CODES)
-
-# Native-migration states.  Only ``declared`` evidence may produce a state
-# other than ``unknown``; file extensions or directory layout never do.
-IMPLEMENTATION_CODES = (
-    "unknown", "native-canonical", "host-canonical", "native-shadow",
-    "bridge-adapter", "experimental", "migration-incomplete",
-)
-IMPLEMENTATION_STATES = frozenset(IMPLEMENTATION_CODES)
+LIFECYCLE_CODES = PLAN["lifecycles"].split()
+IMPLEMENTATION_CODES = PLAN["implementations"].split()
+VERDICTS = PLAN["verdicts"].split()
 
 
 def normalize_lifecycle(value: Any) -> dict[str, str]:
     """Return ``{"lifecycle", "reason"}`` for a declared lifecycle value."""
-    if isinstance(value, str) and value in KNOWN_LIFECYCLES:
+    if isinstance(value, str) and value in LIFECYCLE_CODES:
         code = LIFECYCLE_CODES.index(value)
-        native = native_policy("lifecycle", code)
-        state = LIFECYCLE_CODES[code if native is None else native]
+        state = LIFECYCLE_CODES[decision("lifecycle", code, code)]
         return {"lifecycle": state, "reason": "declared"}
     if isinstance(value, str) and value:
         return {"lifecycle": "unknown", "reason": f"unrecognized lifecycle: {value}"}
     return {"lifecycle": "unknown", "reason": "no lifecycle declared"}
-
-
-def authority_note(authority_class: Any) -> dict[str, str]:
-    """Split authority class from maturity: never imply one from the other."""
-    if isinstance(authority_class, str) and authority_class:
-        return {"authority_class": authority_class, "reason": "declared"}
-    return {"authority_class": "unknown", "reason": "no authority class declared"}
-
-
-def maturity_note(maturity: Any) -> dict[str, str]:
-    """Maturity is descriptive only; it grants nothing."""
-    if isinstance(maturity, str) and maturity:
-        return {"maturity": maturity, "reason": "declared"}
-    return {"maturity": "unknown", "reason": "no maturity declared"}
 
 
 def classify_implementation(evidence: Any) -> dict[str, str]:
@@ -71,10 +37,9 @@ def classify_implementation(evidence: Any) -> dict[str, str]:
     pre-classified state string from an owning record.  Absence of evidence
     is ``unknown``, never a passing or failing state.
     """
-    if isinstance(evidence, str) and evidence in IMPLEMENTATION_STATES:
+    if isinstance(evidence, str) and evidence in IMPLEMENTATION_CODES:
         code = IMPLEMENTATION_CODES.index(evidence)
-        native = native_policy("implementation", code)
-        state = IMPLEMENTATION_CODES[code if native is None else native]
+        state = IMPLEMENTATION_CODES[decision("implementation", code, code)]
         if state == "unknown":
             return {"state": state, "reason": "owning record reports unknown"}
         return {"state": state, "reason": "declared by owning record"}
@@ -93,18 +58,15 @@ def verification_state(record: Any) -> dict[str, str]:
     Missing evidence is never PASS.  Records that declare checks without
     carrying results are UNKNOWN with an explicit reason.
     """
-    if isinstance(record, dict):
-        verdict = record.get("verdict", record.get("status"))
-        code = 1 if verdict == "PASS" else 2 if verdict == "FAIL" else 0
-        native = native_policy("verification", code)
-        state = ("UNKNOWN", "PASS", "FAIL")[code if native is None else native]
-        if state in ("PASS", "FAIL"):
-            return {"state": state, "reason": "declared by owning verifier"}
-        if verdict == "UNKNOWN":
-            return {"state": "UNKNOWN", "reason": str(record.get("reason", "declared unknown"))}
-        if "checks" in record or "surface" in record:
-            return {"state": "UNKNOWN", "reason": "declaration without result feed"}
-    return {"state": "UNKNOWN", "reason": "no verification evidence"}
+    data = record if isinstance(record, dict) else {}
+    verdict = data.get("verdict", data.get("status"))
+    code = VERDICTS.index(verdict) if verdict in VERDICTS else len(VERDICTS)
+    declared = int("checks" in data or "surface" in data)
+    reason = decision("reason", code * 2 + declared, code, declared)
+    return {"state": VERDICTS[decision("verification", code, code)],
+            "reason": ("no verification evidence", "declared by owning verifier",
+                       str(data.get("reason", "declared unknown")),
+                       "declaration without result feed")[reason]}
 
 
 def freshness_state(source_statuses: list[str]) -> dict[str, str]:
@@ -121,23 +83,19 @@ def freshness_state(source_statuses: list[str]) -> dict[str, str]:
         return {"status": "unavailable", "reason": "no sources examined"}
     readable = sum(1 for status in source_statuses if status == "present")
     total = len(source_statuses)
-    native = native_policy("freshness", readable, total)
-    code = (0 if readable == 0 else 2 if readable == total else 1) if native is None else native
-    if code == 2:
-        return {"status": "complete",
-                "reason": f"all {total} declared sources readable"}
-    if code == 0:
-        return {"status": "unavailable", "reason": "no declared source readable"}
-    if code != 1:
-        raise ValueError("invalid MNCS freshness classification")
-    return {"status": "partial",
-            "reason": f"{readable} of {total} declared sources readable"}
+    # Finite partition of the input counts: none, some, all.
+    index = int(readable > 0) + int(readable == total)
+    code = decision("freshness", index, readable, total)
+    return {"status": PLAN["availability"].split()[code],
+            "reason": ("no declared source readable",
+                       f"{readable} of {total} declared sources readable",
+                       f"all {total} declared sources readable")[code]}
 
 
 def stable_key(value: Any) -> str:
     """Best-effort stable identity fragment for sorting mixed records."""
     if isinstance(value, dict):
-        for field in ("id", "identity", "contract_identity", "capability"):
+        for field in PLAN["identity_fields"].split():
             candidate = value.get(field)
             if isinstance(candidate, str) and candidate:
                 return candidate

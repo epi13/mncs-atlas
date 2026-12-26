@@ -15,17 +15,16 @@ from registry.model import canonical_bytes
 
 from . import PROJECTION_SCHEMA
 from .discover import SourceBundle
+from .native_policy import PLAN
 from .rules import (
-    authority_note,
     classify_implementation,
     freshness_state,
-    maturity_note,
     normalize_lifecycle,
     stable_key,
     verification_state,
 )
 
-MAX_LISTED_PRESSURES = 100
+MAX_LISTED_PRESSURES = PLAN["pressure_limit"]
 
 
 def semantic_hash(payload: dict[str, Any]) -> str:
@@ -48,6 +47,12 @@ def _text(value: Any) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def _fields(row: dict, target: str, source: str | None = None) -> dict:
+    """Bind the named MNCS output fields to their input values."""
+    return {key: row.get(name) for key, name in zip(
+        PLAN[target].split(), PLAN[source or target].split(), strict=True)}
+
+
 def _project_ecosystem(bundle: SourceBundle) -> dict[str, Any]:
     catalog = _as_dict(_payload(bundle.by_id("atlas-catalog")))
     catalog_projects = {
@@ -56,7 +61,6 @@ def _project_ecosystem(bundle: SourceBundle) -> dict[str, Any]:
         if isinstance(entry, dict) and isinstance(entry.get("id"), str)
     }
     manifests = _as_list(_payload(bundle.by_id("workspace-manifests")))
-    by_checkout = {str(row.get("checkout")): row for row in manifests if isinstance(row, dict)}
     by_repo_name = {}
     for row in manifests:
         if not isinstance(row, dict):
@@ -79,8 +83,12 @@ def _project_ecosystem(bundle: SourceBundle) -> dict[str, Any]:
         manifest = _as_dict(observed.get("manifest")) if observed else {}
         part = participation_by_id.get(project_id, {})
         lifecycle = normalize_lifecycle(entry.get("lifecycle"))
-        authority = authority_note(entry.get("authority_class"))
-        maturity = maturity_note(entry.get("maturity"))
+        declarations = {}
+        for key in PLAN["status_fields"].split():
+            value = _text(entry.get(key))
+            declarations[key] = value or "unknown"
+            reason_key = "authority_reason" if key == "authority_class" else key + "_reason"
+            declarations[reason_key] = "declared" if value else f"no {key.replace('_', ' ')} declared"
         manifest_info: dict[str, Any] | None = None
         if observed is not None:
             manifest_info = {
@@ -102,15 +110,11 @@ def _project_ecosystem(bundle: SourceBundle) -> dict[str, Any]:
             {
                 "id": project_id,
                 "name": _text(entry.get("name")) or _text(manifest.get("repository")) or project_id,
-                "category": _text(entry.get("category")) or "unknown",
+                **{key: _text(entry.get(key)) or "unknown" for key in PLAN["project_fields"].split()},
                 "purpose": _text(entry.get("responsibility")) or "unknown",
-                "role": _text(entry.get("role")) or "unknown",
                 "lifecycle": lifecycle["lifecycle"],
                 "lifecycle_reason": lifecycle["reason"],
-                "authority_class": authority["authority_class"],
-                "authority_reason": authority["reason"],
-                "maturity": maturity["maturity"],
-                "maturity_reason": maturity["reason"],
+                **declarations,
                 "repository": _text(entry.get("repository")),
                 "dependencies": sorted(
                     str(item) for item in _as_list(entry.get("dependencies")) if item
@@ -139,20 +143,10 @@ def _project_ecosystem(bundle: SourceBundle) -> dict[str, Any]:
 def _project_relationships(bundle: SourceBundle) -> dict[str, Any]:
     edges_source = bundle.by_id("commons-edges")
     edges_payload = _as_dict(_payload(edges_source))
-    edges = []
-    for edge in _as_list(edges_payload.get("edges")):
-        if not isinstance(edge, dict):
-            continue
-        edges.append(
-            {
-                "producer": edge.get("producer_repository"),
-                "consumer": edge.get("consumer_repository"),
-                "contract": edge.get("contract_identity"),
-                "contract_revision": edge.get("contract_revision"),
-                "provenance": edge.get("provenance"),
-            }
-        )
-    edges.sort(key=lambda item: (str(item["producer"]), str(item["consumer"]), str(item["contract"])))
+    edges = [_fields(edge, "edge_fields", "edge_inputs")
+             for edge in _as_list(edges_payload.get("edges")) if isinstance(edge, dict)]
+    order = PLAN["edge_order"].split()
+    edges.sort(key=lambda item: tuple(str(item[key]) for key in order))
     compiled = _as_dict(_payload(bundle.by_id("atlas-compiled")))
     return {
         "commons_edges": edges,
@@ -163,10 +157,8 @@ def _project_relationships(bundle: SourceBundle) -> dict[str, Any]:
             "status": bundle.by_id("atlas-compiled").status if bundle.by_id("atlas-compiled") else "missing",
             "registry_revision": compiled.get("registry_revision"),
             "registry_hash": compiled.get("registry_hash"),
-            "project_count": len(_as_list(compiled.get("projects"))),
-            "capability_count": len(_as_list(compiled.get("capabilities"))),
-            "edge_count": len(_as_list(compiled.get("edges"))),
-            "decision_count": len(_as_list(compiled.get("decisions"))),
+            **{key: len(_as_list(value)) for key, value in
+               _fields(compiled, "registry_labels", "registry_counts").items()},
         },
     }
 
@@ -189,17 +181,8 @@ def _project_capabilities(bundle: SourceBundle) -> dict[str, Any]:
             }
         )
     capabilities.sort(key=lambda item: str(item["id"]))
-    generators = []
-    for generator in _as_list(architecture.get("generators")):
-        if not isinstance(generator, dict):
-            continue
-        generators.append(
-            {
-                "id": generator.get("id"),
-                "owner": generator.get("owner"),
-                "classification": generator.get("classification"),
-            }
-        )
+    generators = [_fields(row, "generator_fields") for row in
+                  _as_list(architecture.get("generators")) if isinstance(row, dict)]
     generators.sort(key=lambda item: str(item["id"]))
     return {
         "capabilities": capabilities,
@@ -211,7 +194,7 @@ def _project_capabilities(bundle: SourceBundle) -> dict[str, Any]:
 
 def _project_implementation(bundle: SourceBundle) -> dict[str, Any]:
     declarations = []
-    for source_id in ("commons-native-status", "store-native-status"):
+    for source_id in PLAN["implementation_sources"].split():
         source = bundle.by_id(source_id)
         payload = _as_dict(_payload(source))
         if not payload:
@@ -267,19 +250,17 @@ def _project_pressures(bundle: SourceBundle) -> dict[str, Any]:
         by_status[status] = by_status.get(status, 0) + 1
         repos = record.get("affectedRepositories") or []
         if not isinstance(repos, list) or not repos:
-            by_repository.setdefault("undeclared", 0)
-            by_repository["undeclared"] += 1
+            repos = []
+            by_repository["undeclared"] = by_repository.get("undeclared", 0) + 1
         for repo in repos:
             key = str(repo)
             by_repository[key] = by_repository.get(key, 0) + 1
         listed.append(
             {
                 "id": record.get("id", row.get("file")),
-                "repositories": sorted(str(repo) for repo in repos) if isinstance(repos, list) else [],
-                "capability": record.get("capability"),
-                "domain": record.get("domain"),
+                "repositories": sorted(str(repo) for repo in repos),
+                **_fields(record, "pressure_fields"),
                 "status": status,
-                "severity": record.get("severity"),
                 "title": record.get("title") or record.get("summary"),
                 "content_digest": record.get("contentDigest"),
             }
@@ -300,7 +281,7 @@ def _project_pressures(bundle: SourceBundle) -> dict[str, Any]:
 
 def _project_verification(bundle: SourceBundle) -> dict[str, Any]:
     declared = []
-    for source_id in ("commons-verification", "store-verification"):
+    for source_id in PLAN["verification_sources"].split():
         source = bundle.by_id(source_id)
         payload = _as_dict(_payload(source))
         for check in _as_list(payload.get("checks")):
@@ -311,12 +292,8 @@ def _project_verification(bundle: SourceBundle) -> dict[str, Any]:
                 {
                     "source": source_id,
                     "repository_id": payload.get("repository_id"),
-                    "identity": check.get("identity"),
-                    "contract": check.get("contract_identity"),
-                    "runner": check.get("runner"),
-                    "surface": check.get("surface"),
-                    "state": state["state"],
-                    "reason": state["reason"],
+                    **_fields(check, "check_fields", "check_inputs"),
+                    **state,
                 }
             )
     declared.sort(key=lambda item: (str(item["source"]), str(item["identity"])))
@@ -337,13 +314,8 @@ def _project_movement(bundle: SourceBundle) -> dict[str, Any]:
             {
                 "previous": delta.get("previous_content_identity"),
                 "current": delta.get("current_content_identity"),
-                "changed_capabilities": sorted(
-                    str(item) for item in _as_list(delta.get("changed_capabilities"))
-                ),
-                "added_contracts": sorted(str(item) for item in _as_list(delta.get("added_contracts"))),
-                "removed_contracts": sorted(
-                    str(item) for item in _as_list(delta.get("removed_contracts"))
-                ),
+                **{key: sorted(str(item) for item in _as_list(delta.get(key)))
+                   for key in PLAN["movement"].split()},
                 "ownership_changes": _as_list(delta.get("ownership_changes")),
             }
         )

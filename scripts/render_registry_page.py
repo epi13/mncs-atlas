@@ -10,6 +10,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PLAN = json.loads((ROOT / "site/assets/projection-plan.json").read_text(encoding="utf-8"))
 REGISTRY = ROOT / "registry/compiled.json"
 OUTPUT = ROOT / "site/registry.html"
 
@@ -19,13 +20,14 @@ def esc(value: object) -> str:
 
 
 def project_sections(registry: dict) -> str:
+    group, order = PLAN["registry_groups"].split()
     grouped: dict[str, list[dict]] = defaultdict(list)
     for project in registry["projects"]:
-        grouped[project["category"]].append(project)
+        grouped[project[group]].append(project)
     sections = []
     for category in sorted(grouped):
         cards = []
-        for project in sorted(grouped[category], key=lambda row: row["id"]):
+        for project in sorted(grouped[category], key=lambda row: row[order]):
             profile = project.get("language_profile") or "not declared"
             status = project.get("language_profile_status", "not-declared")
             cards.append(
@@ -45,7 +47,7 @@ def capability_table(registry: dict) -> str:
         implementations = ", ".join(
             claim["project"]
             for claim in capability["claims"]
-            if claim["role"] in {"primary-implementation", "secondary-implementation", "experimental-implementation", "integration-layer"}
+            if claim["role"] in PLAN["implementation_roles"].split()
         ) or "—"
         rows.append(
             "<tr>"

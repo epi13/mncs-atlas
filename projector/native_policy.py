@@ -13,8 +13,9 @@ import os
 import subprocess
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parents[1] / "mncs" / "atlas_projection_policy.mncs"
+SOURCE = Path(__file__).resolve().parents[1] / "mncs" / "mncs_atlas" / "projection_policy.mncs"
 MODULE = "mncs_atlas.projection_policy"
+PLAN = json.loads((SOURCE.parents[2] / "site/assets/projection-plan.json").read_text(encoding="utf-8"))
 
 
 def native_policy(function: str, *arguments: int) -> int | None:
@@ -49,12 +50,13 @@ def native_policy(function: str, *arguments: int) -> int | None:
             raise ValueError("invalid result shape")
     except (ValueError, KeyError, IndexError, TypeError) as error:
         raise RuntimeError("MNCS Atlas policy result is invalid for " + function) from error
-    if function == "freshness" and not 0 <= value <= 2:
-        raise RuntimeError("invalid MNCS availability classification")
-    if function == "verification" and not 0 <= value <= 2:
-        raise RuntimeError("invalid MNCS verification classification")
-    if function == "lifecycle" and not 0 <= value <= 7:
-        raise RuntimeError("invalid MNCS lifecycle classification")
-    if function == "implementation" and not 0 <= value <= 6:
-        raise RuntimeError("invalid MNCS implementation classification")
     return value
+
+
+def decision(function: str, index: int, *arguments: int) -> int:
+    """Use the compiled finite plan, checking a selected live execution against it."""
+    expected = PLAN[function + "_codes"][index]
+    live = native_policy("verification_reason" if function == "reason" else function, *arguments)
+    if live is not None and live != expected:
+        raise RuntimeError("MNCS projection plan disagrees with runtime for " + function)
+    return expected if live is None else live

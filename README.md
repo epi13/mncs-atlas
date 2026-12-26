@@ -51,6 +51,13 @@ The family also contains non-normative specifications, operator infrastructure, 
 
 Harness, Control, Fabric, Forge, Commons, RAVEL, mncs-models, mncs-learn, validators, language research, reference studies, Rights & Provenance, and Atlas itself are not mandatory for MNCS conformance unless a future governing specification explicitly adopts a requirement.
 
+## MNCS dashboard and offline projections
+
+The [dashboard](site/dashboard.html) runs MNCS/WASM to check counts, classify
+evidence and filter projects. Its [projection plan](mncs/atlas_projection_plan.mncs)
+also supplies the offline projector and registry renderer. See the
+[build and verification steps](docs/OPERATING_MODEL.md#bounded-mncs-projection-and-journal-policy).
+
 ## Offline Atlas for MNCS-Alpine
 
 [Run the MNCS application](docs/ALPINE.md) to see who owns each capability
