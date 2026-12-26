@@ -51,6 +51,13 @@ The family also contains non-normative specifications, operator infrastructure, 
 
 Harness, Control, Fabric, Forge, Commons, RAVEL, mncs-models, mncs-learn, validators, language research, reference studies, Rights & Provenance, and Atlas itself are not mandatory for MNCS conformance unless a future governing specification explicitly adopts a requirement.
 
+## Offline Atlas for MNCS-Alpine
+
+[Run the MNCS application](docs/ALPINE.md) to see who owns each capability
+or inspect a local Alpine consumer acknowledgement. The application works
+without a browser, Python, network access or a running Environment service.
+It sends no machine data to the family site.
+
 ## What Atlas is for
 
 Atlas should answer the questions that do not belong in any one project README:
