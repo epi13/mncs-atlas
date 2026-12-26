@@ -6,7 +6,20 @@ use mncs_atlas.projection_policy as policy;
 
 // One build-time projection for offline clients. Ordered byte fields are
 // UTF-8 names, separated by spaces (metric labels use a vertical bar).
+// The browser permits only plain text, heading, code, paragraph, metadata,
+// badge and HTTP(S) link operations. Parent zero is the project article.
+// Positive gates require a project flag. Negative gates require its absence.
+record CardNode {
+    parent: i64, operation: i64, gate: i64,
+    field: [byte; up_to 32], label: [byte; up_to 48]
+}
+
+fn card(parent: i64, operation: i64, gate: i64, field: [byte; up_to 32], label: [byte; up_to 48]) -> (result: CardNode) {
+    return CardNode { parent: parent, operation: operation, gate: gate, field: field, label: label };
+}
+
 record ProjectionPlan {
+    project_card: [CardNode; 14],
     input_slots: [byte; up_to 256],
     input_ids: [byte; up_to 256],
     outputs: [byte; up_to 256],
@@ -97,6 +110,36 @@ fn claim_table() -> (result: [i64; 48]) {
 
 fn projection_plan() -> (result: ProjectionPlan) {
     return ProjectionPlan {
+        project_card: [
+            // name
+            card(0, 1, 0, [110,97,109,101], []),
+            // id
+            card(1, 2, 0, [105,100], [32]),
+            // purpose
+            card(0, 3, 1, [112,117,114,112,111,115,101], []),
+            // metadata
+            card(0, 4, 0, [], []),
+            // lifecycle
+            card(4, 5, 0, [108,105,102,101,99,121,99,108,101], []),
+            // category
+            card(4, 0, 0, [99,97,116,101,103,111,114,121], [32,194,183,32]),
+            // authority_class
+            card(4, 0, 0, [97,117,116,104,111,114,105,116,121,95,99,108,97,115,115], [32,194,183,32]),
+            // maturity
+            card(4, 0, 0, [109,97,116,117,114,105,116,121], [32,194,183,32,109,97,116,117,114,105,116,121,32]),
+            // metadata
+            card(0, 4, 0, [], []),
+            // repository
+            card(9, 6, 0, [114,101,112,111,115,105,116,111,114,121], [114,101,112,111,115,105,116,111,114,121,32]),
+            // manifest.revision
+            card(9, 0, 2, [109,97,110,105,102,101,115,116,46,114,101,118,105,115,105,111,110], [109,97,110,105,102,101,115,116,32,114,101,118,32]),
+            // no manifest
+            card(9, 0, 0 - 2, [], [110,111,32,109,97,110,105,102,101,115,116]),
+            // participation.state
+            card(9, 0, 4, [112,97,114,116,105,99,105,112,97,116,105,111,110,46,115,116,97,116,101], [32,194,183,32,112,97,114,116,105,99,105,112,97,116,105,111,110,32]),
+            //  · not in local workspace
+            card(9, 0, 8, [], [32,194,183,32,110,111,116,32,105,110,32,108,111,99,97,108,32,119,111,114,107,115,112,97,99,101])
+        ],
         // catalog compiled manifests participation architecture edges deltas verification native_status pressures store_verification store_native_status journal
         input_slots: [
             99, 97, 116, 97, 108, 111, 103, 32, 99, 111, 109, 112, 105, 108, 101, 100, 32,

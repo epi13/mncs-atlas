@@ -1,0 +1,20 @@
+mncs 0.19;
+module mncs_atlas.git_tests;
+use mncs_atlas.git as git;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test literal_destination() -> (result: TestResult) {
+    let short: [byte; up_to 1024] = git.destination([97], [48; 40]);
+    let long: [byte; up_to 1024] = git.destination([97,47,98], [102; 64]);
+    return from_assertion(equals_bool(true, short.len == 53 && long.len == 79
+        && short[40] == 58 && short[52] == 97 && long[78] == 98, 8201));
+}
+
+test refuse_unsafe() -> (result: TestResult) {
+    let sha: [byte; up_to 1024] = [97; 40];
+    return from_assertion(equals_bool(true, git.destination([], sha).len == 0
+        && git.destination([97,58,98], sha).len == 0 && git.destination([42], sha).len == 0
+        && git.destination([97,10], sha).len == 0 && git.destination([97], [103; 40]).len == 0
+        && git.destination([97], [48; 39]).len == 0, 8202));
+}

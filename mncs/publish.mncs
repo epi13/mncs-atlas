@@ -1,0 +1,41 @@
+mncs 0.19;
+module mncs_atlas.publish;
+use mncs.std.application.v1 as app;
+use mncs.std.process.v1 as proc;
+use mncs_atlas.git as git;
+
+// Explicit Git capability. No shell, inherited environment, force flag,
+// user-supplied remote or arbitrary Git command.
+fn request(context: ApplicationContext, args: [[byte; up_to 1024]; up_to 256]) -> (result: ProcessRequest) {
+    return ProcessRequest {
+        program: context.argv[0], argv: args, argv_count: args.len,
+        current_dir: context.current_dir, environment: [], environment_count: 0,
+        resources: ProcessResourceEnvelope {
+            memory_high_bytes: 0, memory_max_bytes: 0, swap_max_bytes: 0,
+            has_swap_max: false, process_max: 0
+        },
+        stdin: [], stdin_chunks: [], stdin_chunk_count: 0,
+        stdout_limit: 1024, stderr_limit: 1024, deadline_ms: 60000
+    };
+}
+
+fn complete(run: ProcessResult) -> (result: bool) {
+    return run.has_exit_code && run.success && run.exit_code == 0 && !run.timed_out
+        && !run.stdout_truncated && !run.stderr_truncated;
+}
+
+fn publish(context: ApplicationContext) -> (result: ApplicationExit)
+    capability atlas_git
+    effect process_run authorized_by atlas_git
+{
+    if context.argv_count != 3 { return app.failure([97,114,103,118], 2); }
+    let branch: [byte; up_to 1024] = context.argv[1];
+    let commit: [byte; up_to 1024] = context.argv[2];
+    // push origin <verified commit>:refs/heads/<verified branch>
+    let refspec: [byte; up_to 1024] = git.destination(branch, commit);
+    if refspec.len == 0 { return app.failure([114,101,102], 3); }
+    let push_args: [[byte; up_to 1024]; up_to 256] = [[112,117,115,104], [111,114,105,103,105,110], refspec];
+    let pushed: ProcessResult = process_run(request(context, push_args));
+    if !complete(pushed) { return app.failure(pushed.stderr, 4); }
+    return app.success(pushed.stdout);
+}

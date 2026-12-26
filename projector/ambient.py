@@ -11,7 +11,6 @@ bundle is assembled from observed values instead of a live rescan.
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 from typing import Any
@@ -148,19 +147,11 @@ def render_registry(model: dict[str, Any]) -> str:
     return json.dumps(result, ensure_ascii=False, indent=2) + "\n"
 
 
-def _registry_page_render():
-    path = CHECKOUT / "scripts" / "render_registry_page.py"
-    spec = importlib.util.spec_from_file_location("atlas_render_registry_page", path)
-    if spec is None or spec.loader is None:
-        raise ValueError("registry page renderer not loadable")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.render
-
-
 def render_registry_page(model: dict[str, Any]) -> str:
     """Render site/registry.html content from the compiled registry."""
     compiled = model.get("values", {}).get("compiled")
     if not isinstance(compiled, dict):
         raise ValueError("registry page requires the compiled registry value")
-    return _registry_page_render()(compiled)
+    from scripts.render_registry_page import render
+
+    return render(compiled)

@@ -1,0 +1,11 @@
+{
+  "schema_version": "mncs.native-application/1",
+  "application_identity": "mncs_atlas.git",
+  "source": "mncs_atlas/git.mncs",
+  "module": "mncs_atlas.git",
+  "entry_function": "transport",
+  "profile": "0.19",
+  "libraries": [],
+  "environment_keys": [],
+  "required_capabilities": []
+}

@@ -68,7 +68,7 @@ class NativePolicyTests(unittest.TestCase):
         bundle = discover()
         native = project(bundle)
         with patch.dict(os.environ, {"MNCS_ATLAS_NATIVE_RULES": ""}):
-            offline = project(bundle)
+            offline = project(discover())
         self.assertEqual(native, offline)
 
 

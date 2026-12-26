@@ -24,6 +24,8 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -133,6 +135,33 @@ def cmd_check() -> int:
     return 0
 
 
+def push_commit(branch: str, commit: str):
+    binary = os.environ.get("MNCS_ATLAS_NATIVE_RULES")
+    if branch != run("git", "branch", "--show-current").stdout.strip():
+        raise RuntimeError("branch changed before push")
+    if not binary:
+        return run("git", "push", "origin", f"{commit}:refs/heads/{branch}", check=False)
+    from projector.native_records import library
+
+    git = shutil.which("git")
+    if not git:
+        raise RuntimeError("Git unavailable")
+    provider = os.environ.get("MNCS_ATLAS_GIT_PROVIDER", "argv")
+    options = ("--library", str(library()), "--library", "mncs", "--no-cache")
+    if provider == "process":
+        return run(binary, "run-app", "mncs/publish.json", *options, "--grant-process",
+                   f"atlas_git={git}", "--", git, branch, commit, check=False)
+    if provider != "argv":
+        raise ValueError("unknown Git provider")
+    request = run(binary, "run-app", "mncs/git.json", *options, "--", branch, commit, check=False)
+    if request.returncode:
+        return request
+    args = request.stdout.split("\0")
+    if args != ["push", "origin", f"{commit}:refs/heads/{branch}"]:
+        raise ValueError("out-of-scope Git request")
+    return run(git, *args, check=False)
+
+
 def cmd_refresh(publish: bool) -> int:
     offenders = dirty_outside_generated()
     if offenders:
@@ -179,7 +208,8 @@ def cmd_refresh(publish: bool) -> int:
         # All outputs are tracked. Path-limited commit excludes unrelated staged changes.
         run("git", "commit", "--only", "-m", f"atlas: dashboard projection {digest[7:19]}",
             "--", *GENERATED)
-        pushed = run("git", "push", "origin", f"HEAD:refs/heads/{branch}", check=False)
+        commit = run("git", "rev-parse", "HEAD").stdout.strip()
+        pushed = push_commit(branch, commit)
         if pushed.returncode:
             print("refresh: committed but push failed: " + pushed.stderr, file=sys.stderr)
             return 2

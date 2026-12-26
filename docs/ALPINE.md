@@ -76,10 +76,11 @@ Set `TEST_LIB` to the mncs-test native directory. Run from the Atlas root.
   --library "$STDLIB" --library mncs --format json
 ```
 
-The existing offline site builder remains independent. Its optional
-`MNCS_ATLAS_NATIVE_RULES` adapter requires a Language CLI supporting
-`call --args-json --no-cache`. It passes bounded integers directly without
-writing argument files.
+Repeat the command for `tests/alpine/join.mncs` and `tests/alpine/git.mncs`.
+The offline site builder remains independent. For live execution set
+`MNCS_ATLAS_NATIVE_RULES` to the absolute Language CLI path and
+`MNCS_ATLAS_LIBRARY` to the stdlib library directory. The CLI must support
+typed `call --args`, structured grants, and `run-app`.
 
 ## Verified Alpine toolchain
 
@@ -102,3 +103,24 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory site
 
 The HTTP command is a local test server. Browser WASM runs on the viewing
 device. The standalone offline application needs neither Python nor HTTP.
+
+## Live projection on Alpine 3.25.1
+
+The live route used Language da7f8b9cba895d440d4954edd5925671409d547c
+(musl CLI SHA-256
+`fffa967425232b935cf89071ca354f023141af0893c557b7b957e089e8482d09`)
+and mncs-stdlib bb5b11a. The older offline pair above predates the
+byte cursor comparison needed by the live join.
+
+```sh
+export MNCS_ATLAS_NATIVE_RULES="$MNCS" MNCS_ATLAS_LIBRARY="$STDLIB"
+python3 scripts/atlas_refresh.py --check
+python3 -m unittest tests.test_native_policy
+```
+
+Alpine uses the default argv adapter for Git. A separate explicit
+`MNCS_ATLAS_GIT_PROVIDER=process` run on the lab image failed because
+its process provider requires systemd-run. It left the local commit
+intact and did not push. There is no automatic retry via another provider.
+The compiler's Gen 10 ELF and VM ran via gcompat. The musl Language CLI
+handled raw JSON input and application execution.

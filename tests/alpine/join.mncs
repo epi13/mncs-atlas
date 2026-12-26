@@ -1,0 +1,20 @@
+mncs 0.19;
+module mncs_atlas.join_tests;
+use mncs_atlas.join as join;
+use mncs.test.assertions;
+use mncs.test.suite;
+
+test precedence() -> (result: TestResult) {
+    let keys: [[byte; up_to 128]; up_to 512] = [[65],[65],[65],[65],[65],[65],[66],[67],[68]];
+    let rows: [Match; up_to 512] = join.merge(keys, [0,0,1,1,2,2,2,1,0]);
+    return from_assertion(equals_bool(true, rows.len == 3 && rows[0].catalog == 2
+        && rows[0].checkout == 3 && rows[0].participation == 6 && rows[1].checkout == 8
+        && rows[1].catalog == 0 && rows[2].catalog == 9 && rows[2].checkout == 0, 8101));
+}
+
+test malformed() -> (result: TestResult) {
+    let reversed: [Match; up_to 512] = join.merge([[128],[127]], [0,1]);
+    let missing: [Match; up_to 512] = join.merge([[65]], []);
+    let unknown: [Match; up_to 512] = join.merge([[65]], [3]);
+    return from_assertion(equals_bool(true, reversed.len == 0 && missing.len == 0 && unknown.len == 0, 8102));
+}

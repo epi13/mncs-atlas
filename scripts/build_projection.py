@@ -9,17 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tests.projection_cases import policy_corpus
-
-
-def decode(value):
-    if "sequence" in value:
-        items = value["sequence"]["values"]
-        if items and "byte" in items[0]:
-            return bytes(item["byte"]["value"] for item in items).decode()
-        return [decode(item) for item in items]
-    if "record" in value:
-        return {k: decode(v) for k, v in value["record"]["fields"]}
-    return value["integer"]["value"]
+from projector.native_records import decode
 
 
 def build(binary):
