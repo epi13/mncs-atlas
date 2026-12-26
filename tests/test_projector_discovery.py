@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from projector.discover import _default_roots
+from projector.discover import _default_roots, _workspace_manifests
 
 
 class ProjectorDiscoveryTests(unittest.TestCase):
@@ -22,6 +23,25 @@ class ProjectorDiscoveryTests(unittest.TestCase):
             workspace, _commons, _store = _default_roots(linked_checkout)
 
         self.assertEqual(workspace, projects.resolve())
+
+    def test_manifest_discovery_uses_selected_atlas_worktree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            projects = Path(tmp) / "Projects"
+            primary = projects / "mncs-atlas"
+            gitdir = primary / ".git" / "worktrees" / "campaign"
+            linked = primary / ".worktrees" / "campaign"
+            gitdir.mkdir(parents=True)
+            for checkout, revision in ((primary, "old"), (linked, "selected")):
+                manifest = checkout / ".mncs" / "project.json"
+                manifest.parent.mkdir(parents=True)
+                manifest.write_text(json.dumps({
+                    "repository": "mncs-atlas", "revision": revision,
+                }), encoding="utf-8")
+            (linked / ".git").write_text(f"gitdir: {gitdir}\n", encoding="utf-8")
+            source = _workspace_manifests(projects, linked)
+            self.assertEqual(len(source.payload), 1)
+            self.assertEqual(source.payload[0]["checkout"], "mncs-atlas")
+            self.assertEqual(source.payload[0]["manifest"]["revision"], "selected")
 
     def test_primary_checkout_keeps_its_projects_parent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

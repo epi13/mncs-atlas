@@ -91,6 +91,29 @@ jobs:
           assert len(result['cases']) >= 11
           PY
 
+      - name: Verify native projection and journal policy corpus
+        env:
+          MNCS_LIBRARY_PATH: ${{ github.workspace }}/mncs-language/library
+        run: |
+          python - <<'PY'
+          import json
+          from tests.test_native_policy import policy_corpus
+          with open('/tmp/atlas-policy-corpus.json', 'w') as handle:
+              json.dump(policy_corpus(), handle)
+          PY
+          cargo run -q --manifest-path mncs-language/Cargo.toml -p mncs-cli -- \
+            experiment run mncs/atlas_projection_policy.mncs \
+            --backend mncs-portable-wasm-mvp \
+            --corpus /tmp/atlas-policy-corpus.json \
+            --validation-profile artifact-build > /tmp/atlas-policy-result.json
+          python - <<'PY'
+          import json
+          from tests.test_native_policy import policy_corpus
+          result = json.load(open('/tmp/atlas-policy-result.json'))
+          assert len(result['cases']) == len(policy_corpus()['cases'])
+          assert all(case['expectation_met'] is True for case in result['cases'])
+          PY
+
   site-integrity:
     runs-on: ubuntu-latest
     steps:

@@ -3,7 +3,7 @@
   "source": {
     "repository": "machine-native-complexity-standard",
     "path": "family/manifests",
-    "revision": "0735b9f721a1901f2291433ae0bf9193bf913222"
+    "revision": "43a87948ee909273a56b2ea8f79d342de27556c3"
   },
   "manifests": [
     {
@@ -1634,4 +1634,3 @@
     }
   ]
 }
-

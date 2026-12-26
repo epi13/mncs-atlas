@@ -1,7 +1,8 @@
-"""Pure Atlas projection rules: classification without I/O.
+"""Atlas projection rules over decoded declarations.
 
-These functions own the only semantic decisions the projector makes, and
-each one is total: unrecognized or missing input yields an explicit
+The explicit native execution route uses a bounded MNCS scalar policy through
+the host adapter. The dependency-free route preserves offline projection.
+Unrecognized or missing input yields an explicit
 ``unknown`` state with a reason instead of a fabricated fact.  Authority,
 maturity, lifecycle/topology, and implementation status are kept as
 separate concepts on purpose; callers must not collapse them.
@@ -10,6 +11,8 @@ separate concepts on purpose; callers must not collapse them.
 from __future__ import annotations
 
 from typing import Any
+
+from .native_policy import native_policy
 
 LIFECYCLES = (
     "active",
@@ -23,27 +26,25 @@ LIFECYCLES = (
 
 # Lifecycle vocabulary the projector accepts from any source.  Anything else
 # is reported, never silently remapped.
-KNOWN_LIFECYCLES = frozenset(LIFECYCLES) | {"unknown"}
+LIFECYCLE_CODES = ("unknown", *LIFECYCLES)
+KNOWN_LIFECYCLES = frozenset(LIFECYCLE_CODES)
 
 # Native-migration states.  Only ``declared`` evidence may produce a state
 # other than ``unknown``; file extensions or directory layout never do.
-IMPLEMENTATION_STATES = frozenset(
-    {
-        "native-canonical",
-        "host-canonical",
-        "native-shadow",
-        "bridge-adapter",
-        "experimental",
-        "migration-incomplete",
-        "unknown",
-    }
+IMPLEMENTATION_CODES = (
+    "unknown", "native-canonical", "host-canonical", "native-shadow",
+    "bridge-adapter", "experimental", "migration-incomplete",
 )
+IMPLEMENTATION_STATES = frozenset(IMPLEMENTATION_CODES)
 
 
 def normalize_lifecycle(value: Any) -> dict[str, str]:
     """Return ``{"lifecycle", "reason"}`` for a declared lifecycle value."""
     if isinstance(value, str) and value in KNOWN_LIFECYCLES:
-        return {"lifecycle": value, "reason": "declared"}
+        code = LIFECYCLE_CODES.index(value)
+        native = native_policy("lifecycle", code)
+        state = LIFECYCLE_CODES[code if native is None else native]
+        return {"lifecycle": state, "reason": "declared"}
     if isinstance(value, str) and value:
         return {"lifecycle": "unknown", "reason": f"unrecognized lifecycle: {value}"}
     return {"lifecycle": "unknown", "reason": "no lifecycle declared"}
@@ -71,9 +72,12 @@ def classify_implementation(evidence: Any) -> dict[str, str]:
     is ``unknown``, never a passing or failing state.
     """
     if isinstance(evidence, str) and evidence in IMPLEMENTATION_STATES:
-        if evidence == "unknown":
-            return {"state": "unknown", "reason": "owning record reports unknown"}
-        return {"state": evidence, "reason": "declared by owning record"}
+        code = IMPLEMENTATION_CODES.index(evidence)
+        native = native_policy("implementation", code)
+        state = IMPLEMENTATION_CODES[code if native is None else native]
+        if state == "unknown":
+            return {"state": state, "reason": "owning record reports unknown"}
+        return {"state": state, "reason": "declared by owning record"}
     if isinstance(evidence, str) and evidence:
         return {"state": "unknown", "reason": f"unrecognized state: {evidence}"}
     if isinstance(evidence, dict) and evidence:
@@ -91,8 +95,11 @@ def verification_state(record: Any) -> dict[str, str]:
     """
     if isinstance(record, dict):
         verdict = record.get("verdict", record.get("status"))
-        if verdict in ("PASS", "FAIL"):
-            return {"state": verdict, "reason": "declared by owning verifier"}
+        code = 1 if verdict == "PASS" else 2 if verdict == "FAIL" else 0
+        native = native_policy("verification", code)
+        state = ("UNKNOWN", "PASS", "FAIL")[code if native is None else native]
+        if state in ("PASS", "FAIL"):
+            return {"state": state, "reason": "declared by owning verifier"}
         if verdict == "UNKNOWN":
             return {"state": "UNKNOWN", "reason": str(record.get("reason", "declared unknown"))}
         if "checks" in record or "surface" in record:
@@ -114,11 +121,15 @@ def freshness_state(source_statuses: list[str]) -> dict[str, str]:
         return {"status": "unavailable", "reason": "no sources examined"}
     readable = sum(1 for status in source_statuses if status == "present")
     total = len(source_statuses)
-    if readable == total:
+    native = native_policy("freshness", readable, total)
+    code = (0 if readable == 0 else 2 if readable == total else 1) if native is None else native
+    if code == 2:
         return {"status": "complete",
                 "reason": f"all {total} declared sources readable"}
-    if readable == 0:
+    if code == 0:
         return {"status": "unavailable", "reason": "no declared source readable"}
+    if code != 1:
+        raise ValueError("invalid MNCS freshness classification")
     return {"status": "partial",
             "reason": f"{readable} of {total} declared sources readable"}
 
