@@ -1,0 +1,108 @@
+mncs 0.19;
+
+// Canonical MNCS-native Atlas Continuity Orchestrator integrating Atlas with
+// Doctor (`mncs-doctor`), Debugger (`mncs-debug`), VM (`mncs-vm`), Environment
+// (`mncs-environment`), and Stdlib (`mncs-stdlib`).
+//
+// Exposes:
+// - `parse_atlas_command` (native CLI command parser)
+// - `atlas_record_and_project` (standalone native ELF entry point demonstrating
+//   cross-repo pressure deduplication, Doctor verified correction propagation,
+//   derived dashboard projection, and compact context-capsule retrieval).
+module mncs.atlas.orchestrator.v1;
+
+use mncs.atlas.journal.v1 as aj;
+use mncs.atlas.dashboard.v1 as ad;
+use mncs.doctor.orchestrator.v1 as doc_orch;
+
+// CLI command codes:
+// 0=context, 1=owner, 2=capability, 3=related, 4=decisions,
+// 5=find, 6=journal, 7=dashboard, 8=pressures, 9=validate, 10=unknown
+record AtlasCommand {
+    code: u64,
+    valid: bool
+}
+
+record AtlasContinuityOutcome {
+    doctor_repair_verified: bool,
+    pressure_deduplicated: bool,
+    open_pressures_after: u64,
+    resolved_pressures_after: u64,
+    verified_corrections_after: u64,
+    duplicate_pressures_merged: u64,
+    dashboard_fresh: bool,
+    capsule_fresh: bool,
+    capsule_verified_corrections: u64,
+    debug_transition_digest: u64
+}
+
+fn parse_atlas_command(cmd: [byte; up_to 32]) -> (result: AtlasCommand) {
+    let w_ctx: [byte; up_to 32] = [99, 111, 110, 116, 101, 120, 116];
+    let w_own: [byte; up_to 32] = [111, 119, 110, 101, 114];
+    let w_cap: [byte; up_to 32] = [99, 97, 112, 97, 98, 105, 108, 105, 116, 121];
+    let w_rel: [byte; up_to 32] = [114, 101, 108, 97, 116, 101, 100];
+    let w_dec: [byte; up_to 32] = [100, 101, 99, 105, 115, 105, 111, 110, 115];
+    let w_find: [byte; up_to 32] = [102, 105, 110, 100];
+    let w_jrn: [byte; up_to 32] = [106, 111, 117, 114, 110, 97, 108];
+    let w_dash: [byte; up_to 32] = [100, 97, 115, 104, 98, 111, 97, 114, 100];
+    let w_pres: [byte; up_to 32] = [112, 114, 101, 115, 115, 117, 114, 101, 115];
+    let w_val: [byte; up_to 32] = [118, 97, 108, 105, 100, 97, 116, 101];
+    if cmd == w_ctx { return AtlasCommand { code: 0, valid: true }; }
+    if cmd == w_own { return AtlasCommand { code: 1, valid: true }; }
+    if cmd == w_cap { return AtlasCommand { code: 2, valid: true }; }
+    if cmd == w_rel { return AtlasCommand { code: 3, valid: true }; }
+    if cmd == w_dec { return AtlasCommand { code: 4, valid: true }; }
+    if cmd == w_find { return AtlasCommand { code: 5, valid: true }; }
+    if cmd == w_jrn { return AtlasCommand { code: 6, valid: true }; }
+    if cmd == w_dash { return AtlasCommand { code: 7, valid: true }; }
+    if cmd == w_pres { return AtlasCommand { code: 8, valid: true }; }
+    if cmd == w_val { return AtlasCommand { code: 9, valid: true }; }
+    return AtlasCommand { code: 10, valid: false };
+}
+
+fn atlas_record_and_project(
+    compiler_gen: u64,
+    epoch: u64,
+    repo_a: u64,
+    repo_b: u64,
+    pressure_id: u64,
+    image: [byte; up_to 4096],
+    callable_hash: u64,
+    arg0: u64,
+    arg1: u64
+) -> (result: AtlasContinuityOutcome) {
+    // 1. Run native Doctor diagnosis + authorized projection repair + live MNCSVM01 debug.
+    let doc: doc_orch.DoctorWorkflowOutcome = doc_orch.doctor_diagnose_and_repair(
+        true, true, true, false, epoch, epoch -% 1, 999, 888,
+        image, callable_hash, arg0, arg1, false
+    );
+
+    // 2. Repo A discovers pressure; Repo B hits same pressure -> deduplicated (no duplicate record).
+    let j0: aj.AtlasJournal = aj.journal_init(epoch);
+    let u1: aj.JournalUpdateResult = aj.journal_record(j0, repo_a, compiler_gen, 1, 1, true, pressure_id, 101);
+    let u2: aj.JournalUpdateResult = aj.journal_record(u1.journal, repo_b, compiler_gen, 1, 1, true, pressure_id, 102);
+
+    // 3. Propagate Doctor's verified correction into Atlas journal (superseding prior open pressure).
+    let u3: aj.JournalUpdateResult = select(
+        doc.repair_verified,
+        aj.journal_record(u2.journal, repo_b, compiler_gen, 3, 4, true, pressure_id, doc.debug_transition_digest),
+        u2
+    );
+
+    // 4. Derive fresh dashboard projection & retrieve bounded context capsule for Repo B.
+    let dash: ad.DashboardSnapshot = ad.derive_dashboard(u3.journal, compiler_gen, epoch);
+    let cap: ad.ContextCapsule = ad.retrieve_context_capsule(u3.journal, repo_b, compiler_gen, epoch, 8);
+
+    return AtlasContinuityOutcome {
+        doctor_repair_verified: doc.repair_verified,
+        pressure_deduplicated: u2.deduplicated,
+        open_pressures_after: dash.open_pressures,
+        resolved_pressures_after: dash.resolved_pressures,
+        verified_corrections_after: dash.verified_corrections,
+        duplicate_pressures_merged: dash.duplicate_pressures_merged,
+        dashboard_fresh: dash.fresh,
+        capsule_fresh: cap.capsule_fresh,
+        capsule_verified_corrections: cap.relevant_verified_corrections,
+        debug_transition_digest: doc.debug_transition_digest
+    };
+}

@@ -1,1 +1,0 @@
-"""Atlas Journal Maintainer tests."""

@@ -1,0 +1,49 @@
+mncs 0.19;
+
+module mncs.atlas.tests.journal_dashboard;
+
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs.atlas.journal.v1 as aj;
+use mncs.atlas.dashboard.v1 as ad;
+
+test journal_dedup_authority_recovery_and_dashboard() -> (result: TestResult) {
+    let j0: aj.AtlasJournal = aj.journal_init(5);
+
+    // 1. Model summary attempting self-promotion to VerifiedOutcome(4) without deterministic evidence -> refused (2)
+    let r_self: aj.JournalUpdateResult = aj.journal_record(j0, 1, 10, 3, 4, false, 700, 0);
+
+    // 2. Repo 1 reports compiler pressure 700; Repo 2 hits same pressure -> deduplicated (no duplicate entry)
+    let r1: aj.JournalUpdateResult = aj.journal_record(j0, 1, 10, 1, 1, true, 700, 111);
+    let r2: aj.JournalUpdateResult = aj.journal_record(r1.journal, 2, 10, 1, 1, true, 700, 222);
+
+    // 3. Verified correction for pressure 700 supersedes prior open entry
+    let r3: aj.JournalUpdateResult = aj.journal_record(r2.journal, 2, 10, 3, 4, true, 700, 333);
+
+    // 4. Simulate an uncommitted interrupted write at slot 2 and recover -> rejected_uncommitted == 1
+    let bad_e: aj.JournalEntry = aj.JournalEntry {
+        active: true, committed: false, repo_id: 3, compiler_gen: 10,
+        event_kind: 0, evidence_class: 1, pressure_id: 0, affected_repo_mask: 8,
+        resolved: false, superseded_by: 16, epoch: 5, evidence_digest_hash: 0
+    };
+    let j_dirty: aj.AtlasJournal = aj.AtlasJournal {
+        ..r3.journal,
+        entries: replace(r3.journal.entries, 2, bad_e),
+        count: 3
+    };
+    let rec: aj.JournalRecoveryResult = aj.journal_recover(j_dirty);
+
+    // 5. Derive dashboard & bounded context capsule for Repo 2 (max_entries = 1 -> compacted)
+    let dash: ad.DashboardSnapshot = ad.derive_dashboard(rec.journal, 10, 5);
+    let cap: ad.ContextCapsule = ad.retrieve_context_capsule(rec.journal, 2, 10, 5, 1);
+
+    let ok: bool = !r_self.accepted && r_self.refusal_code == 2
+        && r1.accepted && !r1.deduplicated
+        && r2.accepted && r2.deduplicated && r2.journal.count == 1 && r2.journal.duplicate_pressures_merged == 1
+        && r3.accepted && r3.journal.count == 2 && r3.journal.entries[0].resolved && r3.journal.entries[0].superseded_by == 1
+        && rec.recovered_entries == 2 && rec.rejected_uncommitted == 1
+        && dash.fresh && dash.open_pressures == 0 && dash.resolved_pressures == 1 && dash.verified_corrections == 1
+        && cap.capsule_fresh && cap.relevant_verified_corrections == 1 && cap.compacted && cap.returned_entries == 1;
+
+    return from_assertion(equals_bool(true, ok, 97101));
+}

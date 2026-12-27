@@ -1,5 +1,7 @@
 # MNCS Atlas
 
+> **Gen-10 Native Convergence**: `mncs-atlas` is implemented in pure MNCS (`src/atlas/*.mncs`, `tests/native/*.mncs`, `mncs/*.mncs`, and `mncs/mncs_atlas/*.mncs`) with zero maintained host-language source files. See [`docs/native-bootstrap.md`](docs/native-bootstrap.md) and [`evidence/gen10-native-atlas-convergence-20261227.json`](evidence/gen10-native-atlas-convergence-20261227.json).
+
 [![MNCS checks](docs/mncs-badge.svg)](docs/mncs-badge.json)
 
 **A family-level guide to the Machine-Native Complexity Standard (MNCS) project ecosystem.**

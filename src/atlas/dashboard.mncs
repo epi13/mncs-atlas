@@ -1,0 +1,122 @@
+mncs 0.19;
+
+// Canonical MNCS-native Atlas derived dashboard projection and bounded
+// context-capsule (`mncs-atlas.context-capsule/v1`) semantic retrieval.
+//
+// Dashboard state is strictly derived from the authoritative `AtlasJournal`
+// (never manually maintained divergent copies). Context retrieval selects
+// relevant, fresh, bounded knowledge for a target repository & compiler
+// generation without requiring external embedding services.
+module mncs.atlas.dashboard.v1;
+
+use mncs.atlas.journal.v1 as aj;
+
+record DashboardSnapshot {
+    compiler_gen: u64,
+    dashboard_epoch: u64,
+    total_committed_entries: u64,
+    open_pressures: u64,
+    resolved_pressures: u64,
+    verified_corrections: u64,
+    qualifications_recorded: u64,
+    duplicate_pressures_merged: u64,
+    fresh: bool
+}
+
+record ContextCapsule {
+    target_repo_id: u64,
+    compiler_gen: u64,
+    relevant_open_pressures: u64,
+    relevant_verified_corrections: u64,
+    returned_entries: u64,
+    max_entries: u64,
+    compacted: bool,
+    capsule_fresh: bool
+}
+
+record DashScan {
+    committed: u64,
+    open_p: u64,
+    res_p: u64,
+    ver_c: u64,
+    quals: u64
+}
+
+// Derive a fresh dashboard projection directly from the Atlas journal.
+fn derive_dashboard(j: aj.AtlasJournal, compiler_gen: u64, expected_epoch: u64) -> (result: DashboardSnapshot) {
+    let init_s: DashScan = DashScan { committed: 0, open_p: 0, res_p: 0, ver_c: 0, quals: 0 };
+    iterate i up_to 16 carrying sc: DashScan = init_s {
+        let idx: u64 = select(i < j.count, i, 0);
+        let e: aj.JournalEntry = j.entries[idx];
+        let live: bool = i < j.count && e.active && e.committed;
+        let is_open_p: bool = live && e.event_kind == 1 && !e.resolved;
+        let is_res_p: bool = live && e.event_kind == 1 && e.resolved;
+        let is_vc: bool = live && e.event_kind == 3 && e.evidence_class == 4;
+        let is_q: bool = live && e.event_kind == 4;
+        next sc = DashScan {
+            committed: sc.committed +% select(live, 1, 0),
+            open_p: sc.open_p +% select(is_open_p, 1, 0),
+            res_p: sc.res_p +% select(is_res_p, 1, 0),
+            ver_c: sc.ver_c +% select(is_vc, 1, 0),
+            quals: sc.quals +% select(is_q, 1, 0)
+        };
+    }
+    return DashboardSnapshot {
+        compiler_gen: compiler_gen,
+        dashboard_epoch: j.current_epoch,
+        total_committed_entries: sc.committed,
+        open_pressures: sc.open_p,
+        resolved_pressures: sc.res_p,
+        verified_corrections: sc.ver_c,
+        qualifications_recorded: sc.quals,
+        duplicate_pressures_merged: j.duplicate_pressures_merged,
+        fresh: j.current_epoch == expected_epoch
+    };
+}
+
+record CapsuleScan {
+    open_p: u64,
+    ver_c: u64,
+    matched_total: u64
+}
+
+// Retrieve a bounded, fresh context capsule for a repository & compiler generation.
+fn retrieve_context_capsule(
+    j: aj.AtlasJournal,
+    target_repo_id: u64,
+    compiler_gen: u64,
+    expected_epoch: u64,
+    max_entries: u64
+) -> (result: ContextCapsule) {
+    let one: u64 = 1;
+    let rshift: u64 = select(target_repo_id < 63, target_repo_id, 62);
+    let rbit: u64 = one << rshift;
+    let init_s: CapsuleScan = CapsuleScan { open_p: 0, ver_c: 0, matched_total: 0 };
+
+    iterate i up_to 16 carrying sc: CapsuleScan = init_s {
+        let idx: u64 = select(i < j.count, i, 0);
+        let e: aj.JournalEntry = j.entries[idx];
+        let live: bool = i < j.count && e.active && e.committed && e.compiler_gen == compiler_gen;
+        let touches_repo: bool = e.repo_id == target_repo_id || (e.affected_repo_mask & rbit) != 0;
+        let rel: bool = live && touches_repo;
+        let is_op: bool = rel && e.event_kind == 1 && !e.resolved;
+        let is_vc: bool = rel && e.event_kind == 3 && e.evidence_class == 4;
+        next sc = CapsuleScan {
+            open_p: sc.open_p +% select(is_op, 1, 0),
+            ver_c: sc.ver_c +% select(is_vc, 1, 0),
+            matched_total: sc.matched_total +% select(rel, 1, 0)
+        };
+    }
+
+    let ret: u64 = select(sc.matched_total > max_entries, max_entries, sc.matched_total);
+    return ContextCapsule {
+        target_repo_id: target_repo_id,
+        compiler_gen: compiler_gen,
+        relevant_open_pressures: sc.open_p,
+        relevant_verified_corrections: sc.ver_c,
+        returned_entries: ret,
+        max_entries: max_entries,
+        compacted: sc.matched_total > max_entries,
+        capsule_fresh: j.current_epoch == expected_epoch
+    };
+}
