@@ -8,7 +8,6 @@
   <title>MNCS/WASM Atlas diagnostics</title>
   <link rel="stylesheet" href="assets/styles.css">
   <link rel="stylesheet" href="assets/atlas-wasm.css">
-  <script type="module" src="assets/atlas-wasm.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -26,102 +25,7 @@
     </div>
   </header>
 
-  <main id="main">
-    <section class="hero wasm-hero">
-      <div class="shell wasm-shell">
-        <p class="eyebrow">MNCS/WASM diagnostics</p>
-        <h1>The production Atlas model travels through <span>MNCS/WASM</span>.</h1>
-        <p class="lede">The production page uses the same bounded byte stream, typed model, and structured render plan exercised here. This diagnostics view makes the transport, ABI, and evidence boundary visible while keeping Atlas orientation-only.</p>
-        <p class="wasm-boundary">This page does not change conformance, maturity, authority, or the meaning of any project record.</p>
-      </div>
-    </section>
-
-    <section class="section wasm-panel">
-      <div class="shell wasm-shell">
-        <div class="wasm-card" data-authority="orientation-only">
-          <p id="atlas-wasm-status" class="wasm-status" role="status">Loading typed MNCS/WASM model…</p>
-          <div id="atlas-wasm-fallback">
-            <h2>Static Atlas fallback remains available.</h2>
-            <p>The browser could not activate the MNCS/WASM enhancement. Continue with the canonical human guide or open the machine-readable map directly.</p>
-            <p id="atlas-wasm-error" class="wasm-error"></p>
-            <a class="button dark" href="index.html">Return to Atlas home</a>
-          </div>
-
-          <div id="atlas-wasm-output" hidden>
-            <h2>Typed Atlas model</h2>
-            <p>These cards are produced from bounded MNCS records and structured render commands. JavaScript supplies the browser syscalls; it does not parse the Atlas document.</p>
-            <div id="atlas-wasm-metrics" class="wasm-metrics" aria-live="polite"></div>
-
-            <section class="wasm-atlas-section" aria-labelledby="wasm-project-heading">
-              <div class="wasm-section-heading">
-                <p class="eyebrow">Project map</p>
-                <h3 id="wasm-project-heading">The family components Atlas routes humans toward</h3>
-              </div>
-              <div id="atlas-wasm-project-grid" class="project-grid"></div>
-            </section>
-
-            <section class="wasm-atlas-section" aria-labelledby="wasm-status-heading">
-              <div class="wasm-section-heading">
-                <p class="eyebrow">Status and maturity</p>
-                <h3 id="wasm-status-heading">Descriptive lifecycle signals, never authority</h3>
-              </div>
-              <div id="atlas-wasm-status-grid" class="status-grid"></div>
-            </section>
-            <section class="wasm-atlas-section" aria-labelledby="wasm-maturity-heading">
-              <div class="wasm-section-heading">
-                <p class="eyebrow">Maturity model</p>
-                <h3 id="wasm-maturity-heading">Descriptive lifecycle signals, never authority</h3>
-              </div>
-              <div id="atlas-wasm-maturity-model" class="runtime-notes"></div>
-            </section>
-
-            <div id="atlas-maturity-legend" class="wasm-legend" aria-label="Maturity labels">
-              <span data-code="1" data-class="experimental">Experimental</span>
-              <span data-code="2" data-class="research">Research</span>
-              <span data-code="3" data-class="active">Active infrastructure</span>
-              <span data-code="4" data-class="research">Incubating</span>
-              <span data-code="5" data-class="orientation">Orientation</span>
-            </div>
-
-            <section class="wasm-atlas-section" aria-labelledby="wasm-contract-heading">
-              <div class="wasm-section-heading">
-                <p class="eyebrow">Consumer contract</p>
-                <h3 id="wasm-contract-heading">Resolve ownership before acting</h3>
-              </div>
-              <div id="atlas-wasm-consumer-contract" class="runtime-notes"></div>
-            </section>
-            <section class="wasm-atlas-section" aria-labelledby="wasm-institution-heading">
-              <div class="wasm-section-heading">
-                <p class="eyebrow">Institutional layer</p>
-                <h3 id="wasm-institution-heading">Rights and provenance remain explicit</h3>
-              </div>
-              <div id="atlas-wasm-institutional-layer"></div>
-            </section>
-
-            <div class="wasm-copy">
-              <article>
-                <h3>Relationship surface</h3>
-                <p>The typed model counts explicit relationship records and presents them as routing context. A relationship does not create transitive authority or shared lifecycle ownership.</p>
-              </article>
-              <article>
-                <h3>Consumer contract</h3>
-                <p>Resolve the owning component, check maturity and authority class, follow the owning repository, verify implementation-sensitive facts, and preserve UNKNOWN when evidence is missing or stale.</p>
-              </article>
-              <article>
-                <h3>Host boundary</h3>
-                <p>JavaScript owns fetch, linear-memory writes, chunk scheduling, safe DOM construction, and external links. MNCS/WASM owns JSON structure, typed records, bounded text spans, counts, and render intent.</p>
-              </article>
-              <article>
-                <h3>Authority boundary</h3>
-                <p>Atlas remains non-normative and orientation-only. Successful WASM execution is research evidence, not MNCS conformance, publication, acceptance, or a status decision.</p>
-              </article>
-            </div>
-            <pre class="wasm-code"><code>atlas.json bytes → 64-byte view → MNCS typed model → render plan → browser host ABI</code></pre>
-          </div>
-        </div>
-      </div>
-    </section>
-  </main>
+  <main id="main" class="shell"><h1>MNCS WebAssembly artifacts</h1><p>Atlas CI rebuilds these modules from the locked producer and compares their bytes with the published files.</p><p><a href="assets/atlas-wasm-manifest.json">Build manifest and corpus results</a></p><ul><li><a href="assets/atlas-model.wasm">Atlas model</a></li><li><a href="assets/atlas-json-scan.wasm">JSON scan</a></li><li><a href="assets/atlas-json-projection.wasm">JSON projection</a></li><li><a href="assets/projection-policy.wasm">Projection policy</a></li></ul></main>
 
   <footer class="site-footer wasm-footer">
     <div class="shell footer-grid">
