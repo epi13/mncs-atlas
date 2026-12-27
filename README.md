@@ -1,6 +1,6 @@
 # MNCS Atlas
 
-[![MNCS checks](docs/mncs-badge.svg)](docs/mncs-badge.json)
+[![MNCS checks](https://epi13.github.io/mncs-atlas/evidence/mncs-badge.svg)](https://epi13.github.io/mncs-atlas/evidence/mncs-badge.json)
 
 Atlas publishes a [family registry](site/registry.html), [dashboard](site/dashboard.html) and [development journal](site/journal/index.html). Open the static pages directly or read their adjacent JSON snapshots. The site requires no client scripts.
 
