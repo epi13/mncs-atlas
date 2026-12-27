@@ -252,6 +252,11 @@ jobs:
           done
           atlas find je-127088fa21f1 > "$root/genesis"
           grep -Fq legacy_unattested "$root/genesis"
+          mv "$root/store/atlas.idx" "$root/original"
+          atlas find je-127088fa21f1 > "$root/fallback"
+          cmp "$root/genesis" "$root/fallback"
+          atlas reindex
+          cmp "$root/store/atlas.idx" "$root/original"
           atlas enter > "$root/packet"
           atlas dashboard
           cmp "$root/packet" "$root/store/atlas.md"

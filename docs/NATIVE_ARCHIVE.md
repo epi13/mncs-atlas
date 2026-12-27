@@ -48,8 +48,14 @@ bytes. Find selects the newest matching primary project, campaign, ID, first
 evidence URI or digest. Pass a predecessor digest to follow an edge. This
 bounded lookup reads selected fields from at most three files and hashes
 the matching file. Validate checks all files. A changed HEAD or source
-format requires a new lock. The lock is a static index, with no general
-index builder yet. The structured reader returned "structured artifact is
+format requires a new lock. Migration builds a 64-byte candidate table from
+the verified records. Each bucket contains a bit for each matching
+event. Hash collisions require exact field comparison. If the table
+is missing or corrupt, find falls back to the bounded source fields.
+Run `atlas reindex` to rebuild it. Exit 3 during migration means the
+archive committed but indexing failed. Rebuilding took 2.09 s. The
+genesis lookup took 1.76 s with the index, 1.74 s without it and 1.69 s
+after rebuilding. These single runs show no clear latency improvement. The structured reader returned "structured artifact is
 neither a generic envelope nor a schema-versioned document" for the original
 schema field. Reproduce by using structured_read on an unmodified event
 with mncs.journal.event.v1. The importer uses filesystem reads instead.

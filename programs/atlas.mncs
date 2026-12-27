@@ -2,6 +2,7 @@ mncs 0.19;
 module mncs.atlas.cli.v1;
 use mncs.std.application.v1 as app;
 use mncs.atlas.archive.v1 as archive;
+use mncs.atlas.index.v1 as idx;
 use mncs.atlas.archive_lock.v1 as lock;
 use mncs.doc.live_engine.v1 as doc;
 use mncs.doc.live_io.v1 as io;
@@ -21,7 +22,7 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
     if ctx.argv_count == 2 {
         // find
         if doc.same_projection(ctx.argv[0], [102, 105, 110, 100]) {
-            let match_packet: [byte; up_to 1024] = archive.find(ctx.argv[1]);
+            let match_packet: [byte; up_to 1024] = idx.find(ctx.argv[1]);
             if match_packet.len > 0 { return app.success(match_packet); }
         }
         // pressure
@@ -36,7 +37,16 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
     // migrate
     if doc.same_projection(cmd, [109, 105, 103, 114, 97, 116, 101]) {
         // Committed
-        if archive.migrate() { return app.success([67, 111, 109, 109, 105, 116, 116, 101, 100, 10]); }
+        if archive.migrate() {
+            if idx.rebuild() { return app.success([67, 111, 109, 109, 105, 116, 116, 101, 100, 10]); }
+            // The committed archive remains readable. Rebuild the index separately.
+            return app.ApplicationExit { stdout: [], stderr: [67, 111, 109, 109, 105, 116, 116, 101, 100, 44, 32, 114, 117, 110, 32, 114, 101, 105, 110, 100, 101, 120, 10], exit_code: 3 };
+        }
+        return failure();
+    }
+    // reindex
+    if doc.same_projection(cmd, [114,101,105,110,100,101,120]) {
+        if idx.rebuild() { return app.success([73,110,100,101,120,101,100,10]); }
         return failure();
     }
     // validate
