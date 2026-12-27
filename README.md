@@ -19,7 +19,7 @@ The registry validator returns the number of projects matched across the catalog
 
 The source of the published site is `site/`. Keep its compatibility mirror at the repository root byte-identical. Pages runs Atlas CI before deployment. The [WASM artifacts](site/experimental-atlas.html) are available for offline consumers.
 
-The committed registry and dashboard are snapshots. This branch does not regenerate the live family projection, schedule journal synthesis or automatically finalize editorial pull requests. The native journal models recovery in memory. See the [bootstrap record](docs/native-bootstrap.md) for its persistence limits. Older migration and maintainer documents describe retired tooling.
+The [live dashboard](site/live/activity.html) and [rolling journal](site/live/week.html) are rendered by [MNCS maintenance](mncs/mncs_atlas/maintenance.mncs) on each Pages build. See [maintenance operations](docs/NATIVE_MAINTENANCE.md) for the evidence scope and publication gates. The registry, numbered journal archive and full family projection remain snapshots.
 
 MNCS Atlas is the front door for the wider MNCS project family. Individual repositories keep their own detailed, authoritative documentation; Atlas explains the larger research program, keeps family terminology consistent, shows how the pieces fit together, distinguishes authority from operator topology, and gives humans and agents a reliable place to start.
 

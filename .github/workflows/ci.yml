@@ -131,6 +131,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: epi13/mncs-language
@@ -215,3 +218,89 @@ jobs:
             --library deps/vm/src --library deps/doctor/src --library deps/debug/src \
             --library deps/environment/src --step-budget 10000000 > "$RUNNER_TEMP/continuity"
           jq -e '.verdict=="PASS" and .summary.passed>=2 and .summary.passed==.selection.available_test_count' "$RUNNER_TEMP/continuity"
+      - name: Test maintenance policies in MNCS
+        run: >-
+          producer/target/debug/mncs test tests/native/maintenance_tests.mncs
+          --library mncs --library suites/native --library deps/stdlib/library
+          --step-budget 10000000 --format text
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-compiler
+          ref: main
+          path: sources/mncs-compiler
+          fetch-depth: 0
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-language
+          ref: main
+          path: sources/mncs-language
+          fetch-depth: 0
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-stdlib
+          ref: main
+          path: sources/mncs-stdlib
+          fetch-depth: 0
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-test
+          ref: main
+          path: sources/mncs-test
+          fetch-depth: 0
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-vm
+          ref: main
+          path: sources/mncs-vm
+          fetch-depth: 0
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Export bounded Git evidence from public history
+        run: |
+          mkdir evidence-input
+          date -u +%F > evidence-input/asof
+          git log --no-merges -1 --format='%H%cs%s' > evidence-input/mncs-atlas.head
+          git rev-list --no-merges --count --since=7.days.ago HEAD > evidence-input/mncs-atlas.now
+          git rev-list --no-merges --count --since=14.days.ago --until=7.days.ago HEAD > evidence-input/mncs-atlas.prior
+          git -C sources/mncs-compiler log --no-merges -1 --format='%H%cs%s' > evidence-input/mncs-compiler.head
+          git -C sources/mncs-compiler rev-list --no-merges --count --since=7.days.ago HEAD > evidence-input/mncs-compiler.now
+          git -C sources/mncs-compiler rev-list --no-merges --count --since=14.days.ago --until=7.days.ago HEAD > evidence-input/mncs-compiler.prior
+          git -C sources/mncs-language log --no-merges -1 --format='%H%cs%s' > evidence-input/mncs-language.head
+          git -C sources/mncs-language rev-list --no-merges --count --since=7.days.ago HEAD > evidence-input/mncs-language.now
+          git -C sources/mncs-language rev-list --no-merges --count --since=14.days.ago --until=7.days.ago HEAD > evidence-input/mncs-language.prior
+          git -C sources/mncs-stdlib log --no-merges -1 --format='%H%cs%s' > evidence-input/mncs-stdlib.head
+          git -C sources/mncs-stdlib rev-list --no-merges --count --since=7.days.ago HEAD > evidence-input/mncs-stdlib.now
+          git -C sources/mncs-stdlib rev-list --no-merges --count --since=14.days.ago --until=7.days.ago HEAD > evidence-input/mncs-stdlib.prior
+          git -C sources/mncs-test log --no-merges -1 --format='%H%cs%s' > evidence-input/mncs-test.head
+          git -C sources/mncs-test rev-list --no-merges --count --since=7.days.ago HEAD > evidence-input/mncs-test.now
+          git -C sources/mncs-test rev-list --no-merges --count --since=14.days.ago --until=7.days.ago HEAD > evidence-input/mncs-test.prior
+          git -C sources/mncs-vm log --no-merges -1 --format='%H%cs%s' > evidence-input/mncs-vm.head
+          git -C sources/mncs-vm rev-list --no-merges --count --since=7.days.ago HEAD > evidence-input/mncs-vm.now
+          git -C sources/mncs-vm rev-list --no-merges --count --since=14.days.ago --until=7.days.ago HEAD > evidence-input/mncs-vm.prior
+      - run: mkdir live-output
+      - name: Render the journal and dashboard in MNCS
+        run: >-
+          producer/target/debug/mncs run-app mncs/maintenance.json
+          --library "$GITHUB_WORKSPACE/deps/stdlib/library"
+          --grant-fs input="$GITHUB_WORKSPACE/evidence-input"
+          --grant-fs output="$GITHUB_WORKSPACE/live-output"
+          --step-budget 10000000 --
+      - uses: actions/upload-artifact@v4
+        with:
+          name: atlas-live-${{ github.run_attempt }}
+          path: live-output/
+          if-no-files-found: error
+          retention-days: 30

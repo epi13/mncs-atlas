@@ -1,0 +1,445 @@
+mncs 0.19;
+module mncs_atlas.maintenance;
+
+use mncs.std.application.v1 as app;
+use mncs.std.byte_writer.v1 as w;
+
+// Input files are sorted by their ASCII names. No repository or URL comes
+// from commit text. A missing or malformed observation rejects the build.
+record Observation {
+    name: [byte; up_to 64], revision: [byte; up_to 1024],
+    date: [byte; up_to 1024], subject: [byte; up_to 1024],
+    current: u64, prior: u64
+}
+
+fn read(index: u64, expected: [byte; up_to 1024]) -> (result: [byte; up_to 1024])
+    capability input
+    effect fs_list authorized_by input
+    effect fs_read authorized_by input
+{
+    let short: [byte; up_to 64] = fs_entry_name_at(index);
+    let name: [byte; up_to 1024] = short;
+    if name.len != expected.len || fs_entry_kind_at(index) != 0 { return []; }
+    iterate j over short carrying matched: bool = true {
+        next matched = matched && short[j] == expected[j];
+    }
+    if !matched { return []; }
+    let size: u64 = fs_entry_size_at(index);
+    if size == 0 || size > 1024 { return []; }
+    iterate i up_to 16 carrying buf: [byte; 1024] = [0; 1024] {
+        let start: u64 = i * 64;
+        if start >= size { return buf[0..size]; }
+        let n: u64 = select(size - start < 64, size - start, 64);
+        let part: [byte; up_to 64] = fs_read_bytes_at(index, start, n);
+        if part.len != n { return []; }
+        next buf = copy_span(buf, start, part, 0, n);
+    }
+    return buf[0..size];
+}
+
+fn number(raw: [byte; up_to 1024]) -> (result: u64) {
+    if raw.len < 2 || raw.len > 9 { return 100000000; }
+    if raw[raw.len - 1] != 10 { return 100000000; }
+    iterate i over raw carrying value: u64 = 0 {
+        if i + 1 == raw.len { return value; }
+        if raw[i] < 48 || raw[i] > 57 { return 100000000; }
+        next value = value * 10 + ((raw[i] as u64) - 48);
+    }
+    return 100000000;
+}
+
+fn date_ok(raw: [byte; up_to 1024]) -> (result: bool) {
+    if raw.len != 10 { return false; }
+    iterate i over raw carrying ok: bool = true {
+        next ok = ok && select(i == 4 || i == 7, raw[i] == 45, raw[i] >= 48 && raw[i] <= 57);
+    }
+    if !ok { return false; }
+    let month: u64 = ((raw[5] as u64) - 48) * 10 + ((raw[6] as u64) - 48);
+    let day: u64 = ((raw[8] as u64) - 48) * 10 + ((raw[9] as u64) - 48);
+    return month > 0 && month <= 12 && day > 0 && day <= 31;
+}
+
+fn valid_head(raw: [byte; up_to 1024]) -> (result: bool) {
+    if raw.len < 51 { return false; }
+    if raw[raw.len - 1] != 10 || !date_ok(raw[40..50]) { return false; }
+    iterate i up_to 40 carrying ok: bool = true {
+        let c: byte = raw[i];
+        next ok = ok && ((c >= 48 && c <= 57) || (c >= 97 && c <= 102));
+    }
+    return ok;
+}
+
+fn emit(index: u64, text: w.ByteWriter) -> (result: bool)
+    capability output
+    effect fs_write authorized_by output
+{
+    if !text.ok || text.len == 0 { return false; }
+    let pad: [byte; 64] = [0; 64];
+    iterate i up_to 16 carrying total: u64 = 0 {
+        if total >= text.len { return true; }
+        let left: u64 = text.len - total;
+        let n: u64 = select(left < 64, left, 64);
+        let part: [byte; 64] = copy_span(pad, 0, text.bytes, total, n);
+        if fs_append_bytes_at(index, part[0..n]) != n { return false; }
+        next total = total + n;
+    }
+    return total == text.len;
+}
+
+// Render untrusted subjects as text only. Truncate at a UTF-8 boundary.
+fn escape(out: w.ByteWriter, c: byte) -> (result: w.ByteWriter) {
+    // "&lt;"
+    if c == 60 { return w.append(out, [38, 108, 116, 59]); }
+    // "&gt;"
+    if c == 62 { return w.append(out, [38, 103, 116, 59]); }
+    // "&amp;"
+    if c == 38 { return w.append(out, [38, 97, 109, 112, 59]); }
+    return w.put(out, select(c < 32, 32, c));
+}
+
+fn title(raw: [byte; up_to 1024]) -> (result: [byte; up_to 1024]) {
+    iterate i over raw carrying out: w.ByteWriter = w.open() {
+        let c: byte = raw[i];
+    // "..."
+        if i >= 140 && (c < 128 || c >= 192) { return w.finish(w.append(out, [46, 46, 46])); }
+        next out = escape(out, c);
+    }
+    return w.finish(out);
+}
+
+fn trend(current: u64, prior: u64) -> (result: [byte; up_to 1024]) {
+    // "Neither window contained a change."
+    if current == 0 && prior == 0 { return [
+        78, 101, 105, 116, 104, 101, 114, 32, 119, 105, 110, 100, 111, 119, 32, 99, 111, 110, 116, 97,
+        105, 110, 101, 100, 32, 97, 32, 99, 104, 97, 110, 103, 101, 46
+    ]; }
+    // "Activity resumed after a quiet week."
+    if prior == 0 { return [
+        65, 99, 116, 105, 118, 105, 116, 121, 32, 114, 101, 115, 117, 109, 101, 100, 32, 97, 102, 116,
+        101, 114, 32, 97, 32, 113, 117, 105, 101, 116, 32, 119, 101, 101, 107, 46
+    ]; }
+    // "No new changes appeared in the latest window."
+    if current == 0 { return [
+        78, 111, 32, 110, 101, 119, 32, 99, 104, 97, 110, 103, 101, 115, 32, 97, 112, 112, 101, 97,
+        114, 101, 100, 32, 105, 110, 32, 116, 104, 101, 32, 108, 97, 116, 101, 115, 116, 32, 119, 105,
+        110, 100, 111, 119, 46
+    ]; }
+    // "Commit volume increased."
+    if current > prior { return [
+        67, 111, 109, 109, 105, 116, 32, 118, 111, 108, 117, 109, 101, 32, 105, 110, 99, 114, 101, 97,
+        115, 101, 100, 46
+    ]; }
+    // "Commit volume decreased."
+    if current < prior { return [
+        67, 111, 109, 109, 105, 116, 32, 118, 111, 108, 117, 109, 101, 32, 100, 101, 99, 114, 101, 97,
+        115, 101, 100, 46
+    ]; }
+    // "The two weeks had equal commit counts."
+    return [
+        84, 104, 101, 32, 116, 119, 111, 32, 119, 101, 101, 107, 115, 32, 104, 97, 100, 32, 101, 113,
+        117, 97, 108, 32, 99, 111, 109, 109, 105, 116, 32, 99, 111, 117, 110, 116, 115, 46
+    ];
+}
+
+fn separator(first: bool) -> (result: [byte; up_to 1024]) {
+    if first { return []; }
+    return [44];
+}
+
+fn journal_item(r: Observation) -> (result: w.ByteWriter) {
+    // "<article><h2>"
+    let v1: w.ByteWriter = w.append(w.open(), [60, 97, 114, 116, 105, 99, 108, 101, 62, 60, 104, 50, 62]);
+    // "<a href=\"https://github.com/epi13/"
+    let v2: w.ByteWriter = w.append(v1, [
+        60, 97, 32, 104, 114, 101, 102, 61, 34, 104, 116, 116, 112, 115, 58, 47, 47, 103, 105, 116,
+        104, 117, 98, 46, 99, 111, 109, 47, 101, 112, 105, 49, 51, 47
+    ]);
+    let v3: w.ByteWriter = w.append(v2, r.name);
+    // "/commit/"
+    let v4: w.ByteWriter = w.append(v3, [47, 99, 111, 109, 109, 105, 116, 47]);
+    let v5: w.ByteWriter = w.append(v4, r.revision);
+    // "\">"
+    let v6: w.ByteWriter = w.append(v5, [34, 62]);
+    let v7: w.ByteWriter = w.append(v6, r.name);
+    // "</a>"
+    let v8: w.ByteWriter = w.append(v7, [60, 47, 97, 62]);
+    // "</h2><p>"
+    let v9: w.ByteWriter = w.append(v8, [60, 47, 104, 50, 62, 60, 112, 62]);
+    let v10: w.ByteWriter = w.put_u64(v9, r.current);
+    // " non-merge commits this week, "
+    let v11: w.ByteWriter = w.append(v10, [
+        32, 110, 111, 110, 45, 109, 101, 114, 103, 101, 32, 99, 111, 109, 109, 105, 116, 115, 32, 116,
+        104, 105, 115, 32, 119, 101, 101, 107, 44, 32
+    ]);
+    let v12: w.ByteWriter = w.put_u64(v11, r.prior);
+    // " the week before. "
+    let v13: w.ByteWriter = w.append(v12, [32, 116, 104, 101, 32, 119, 101, 101, 107, 32, 98, 101, 102, 111, 114, 101, 46, 32]);
+    let v14: w.ByteWriter = w.append(v13, trend(r.current, r.prior));
+    // "</p><p>Latest commit ("
+    let v15: w.ByteWriter = w.append(v14, [
+        60, 47, 112, 62, 60, 112, 62, 76, 97, 116, 101, 115, 116, 32, 99, 111, 109, 109, 105, 116,
+        32, 40
+    ]);
+    let v16: w.ByteWriter = w.append(v15, r.date);
+    // ") <q>"
+    let v17: w.ByteWriter = w.append(v16, [41, 32, 60, 113, 62]);
+    let v18: w.ByteWriter = w.append(v17, title(r.subject));
+    // "</q></p></article>\n"
+    let v19: w.ByteWriter = w.append(v18, [60, 47, 113, 62, 60, 47, 112, 62, 60, 47, 97, 114, 116, 105, 99, 108, 101, 62, 10]);
+    return v19;
+}
+
+fn dashboard_item(r: Observation) -> (result: w.ByteWriter) {
+    // "<tr><th>"
+    let v1: w.ByteWriter = w.append(w.open(), [60, 116, 114, 62, 60, 116, 104, 62]);
+    // "<a href=\"https://github.com/epi13/"
+    let v2: w.ByteWriter = w.append(v1, [
+        60, 97, 32, 104, 114, 101, 102, 61, 34, 104, 116, 116, 112, 115, 58, 47, 47, 103, 105, 116,
+        104, 117, 98, 46, 99, 111, 109, 47, 101, 112, 105, 49, 51, 47
+    ]);
+    let v3: w.ByteWriter = w.append(v2, r.name);
+    // "/commit/"
+    let v4: w.ByteWriter = w.append(v3, [47, 99, 111, 109, 109, 105, 116, 47]);
+    let v5: w.ByteWriter = w.append(v4, r.revision);
+    // "\">"
+    let v6: w.ByteWriter = w.append(v5, [34, 62]);
+    let v7: w.ByteWriter = w.append(v6, r.name);
+    // "</a>"
+    let v8: w.ByteWriter = w.append(v7, [60, 47, 97, 62]);
+    // "</th><td>"
+    let v9: w.ByteWriter = w.append(v8, [60, 47, 116, 104, 62, 60, 116, 100, 62]);
+    let v10: w.ByteWriter = w.append(v9, r.date);
+    // "</td><td>"
+    let v11: w.ByteWriter = w.append(v10, [60, 47, 116, 100, 62, 60, 116, 100, 62]);
+    let v12: w.ByteWriter = w.put_u64(v11, r.current);
+    // "</td><td>"
+    let v13: w.ByteWriter = w.append(v12, [60, 47, 116, 100, 62, 60, 116, 100, 62]);
+    let v14: w.ByteWriter = w.put_u64(v13, r.prior);
+    // "</td><td><code>"
+    let v15: w.ByteWriter = w.append(v14, [60, 47, 116, 100, 62, 60, 116, 100, 62, 60, 99, 111, 100, 101, 62]);
+    let v16: w.ByteWriter = w.append(v15, r.revision[0..12]);
+    // "</code></td></tr>\n"
+    let v17: w.ByteWriter = w.append(v16, [60, 47, 99, 111, 100, 101, 62, 60, 47, 116, 100, 62, 60, 47, 116, 114, 62, 10]);
+    return v17;
+}
+
+fn json_item(r: Observation, first: bool) -> (result: w.ByteWriter) {
+    let v1: w.ByteWriter = w.append(w.open(), separator(first));
+    // "{\"repository\":\""
+    let v2: w.ByteWriter = w.append(v1, [123, 34, 114, 101, 112, 111, 115, 105, 116, 111, 114, 121, 34, 58, 34]);
+    let v3: w.ByteWriter = w.append(v2, r.name);
+    // "\",\"commit\":\""
+    let v4: w.ByteWriter = w.append(v3, [34, 44, 34, 99, 111, 109, 109, 105, 116, 34, 58, 34]);
+    let v5: w.ByteWriter = w.append(v4, r.revision);
+    // "\",\"date\":\""
+    let v6: w.ByteWriter = w.append(v5, [34, 44, 34, 100, 97, 116, 101, 34, 58, 34]);
+    let v7: w.ByteWriter = w.append(v6, r.date);
+    // "\",\"last_7_days\":"
+    let v8: w.ByteWriter = w.append(v7, [34, 44, 34, 108, 97, 115, 116, 95, 55, 95, 100, 97, 121, 115, 34, 58]);
+    let v9: w.ByteWriter = w.put_u64(v8, r.current);
+    // ",\"previous_7_days\":"
+    let v10: w.ByteWriter = w.append(v9, [44, 34, 112, 114, 101, 118, 105, 111, 117, 115, 95, 55, 95, 100, 97, 121, 115, 34, 58]);
+    let v11: w.ByteWriter = w.put_u64(v10, r.prior);
+    // "}"
+    let v12: w.ByteWriter = w.append(v11, [125]);
+    return v12;
+}
+
+fn introduction(day: [byte; up_to 1024], current: u64, prior: u64, active: u64) -> (result: w.ByteWriter) {
+    // "<p>As of "
+    let v1: w.ByteWriter = w.append(w.open(), [60, 112, 62, 65, 115, 32, 111, 102, 32]);
+    let v2: w.ByteWriter = w.append(v1, day);
+    // " UTC, "
+    let v3: w.ByteWriter = w.append(v2, [32, 85, 84, 67, 44, 32]);
+    let v4: w.ByteWriter = w.put_u64(v3, active);
+    // " of six repositories recorded changes in the last seven days. The group recorded "
+    let v5: w.ByteWriter = w.append(v4, [
+        32, 111, 102, 32, 115, 105, 120, 32, 114, 101, 112, 111, 115, 105, 116, 111, 114, 105, 101, 115,
+        32, 114, 101, 99, 111, 114, 100, 101, 100, 32, 99, 104, 97, 110, 103, 101, 115, 32, 105, 110,
+        32, 116, 104, 101, 32, 108, 97, 115, 116, 32, 115, 101, 118, 101, 110, 32, 100, 97, 121, 115,
+        46, 32, 84, 104, 101, 32, 103, 114, 111, 117, 112, 32, 114, 101, 99, 111, 114, 100, 101, 100,
+        32
+    ]);
+    let v6: w.ByteWriter = w.put_u64(v5, current);
+    // " non-merge commits, compared with "
+    let v7: w.ByteWriter = w.append(v6, [
+        32, 110, 111, 110, 45, 109, 101, 114, 103, 101, 32, 99, 111, 109, 109, 105, 116, 115, 44, 32,
+        99, 111, 109, 112, 97, 114, 101, 100, 32, 119, 105, 116, 104, 32
+    ]);
+    let v8: w.ByteWriter = w.put_u64(v7, prior);
+    // " in the preceding seven days. "
+    let v9: w.ByteWriter = w.append(v8, [
+        32, 105, 110, 32, 116, 104, 101, 32, 112, 114, 101, 99, 101, 100, 105, 110, 103, 32, 115, 101,
+        118, 101, 110, 32, 100, 97, 121, 115, 46, 32
+    ]);
+    let v10: w.ByteWriter = w.append(v9, trend(current, prior));
+    // "</p>\n"
+    let v11: w.ByteWriter = w.append(v10, [60, 47, 112, 62, 10]);
+    return v11;
+}
+
+fn json_start(day: [byte; up_to 1024]) -> (result: w.ByteWriter) {
+    // "{\"schema_version\":\"mncs-atlas.activity/1\",\"as_of_utc\":\""
+    let v1: w.ByteWriter = w.append(w.open(), [
+        123, 34, 115, 99, 104, 101, 109, 97, 95, 118, 101, 114, 115, 105, 111, 110, 34, 58, 34, 109,
+        110, 99, 115, 45, 97, 116, 108, 97, 115, 46, 97, 99, 116, 105, 118, 105, 116, 121, 47, 49,
+        34, 44, 34, 97, 115, 95, 111, 102, 95, 117, 116, 99, 34, 58, 34
+    ]);
+    let v2: w.ByteWriter = w.append(v1, day);
+    // "\",\"projects\":["
+    let v3: w.ByteWriter = w.append(v2, [34, 44, 34, 112, 114, 111, 106, 101, 99, 116, 115, 34, 58, 91]);
+    return v3;
+}
+
+fn start() -> (result: w.ByteWriter) {
+    // "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Atlas activity</title><link rel=\"stylesheet\" href=\"../assets/styles.css\"><style>main{max-width:62rem;margin:auto;padding:2rem 1rem}table{width:100%;text-align:left}td,th{padding:.65rem;border-bottom:1px solid #536379}section{overflow:auto}article{border-top:1px solid #536379;padding:1rem 0}h1{font-size:2.2rem}h2{font-size:1.3rem}q{overflow-wrap:anywhere}</style><main><nav><a href=\"../dashboard.html\">Dashboard</a> / <a href=\"../journal/\">Journal archive</a> / <a href=\"activity.json\">Data</a></nav>"
+    let v1: w.ByteWriter = w.append(w.open(), [
+        60, 33, 100, 111, 99, 116, 121, 112, 101, 32, 104, 116, 109, 108, 62, 60, 104, 116, 109, 108,
+        32, 108, 97, 110, 103, 61, 34, 101, 110, 34, 62, 60, 109, 101, 116, 97, 32, 99, 104, 97,
+        114, 115, 101, 116, 61, 34, 117, 116, 102, 45, 56, 34, 62, 60, 109, 101, 116, 97, 32, 110,
+        97, 109, 101, 61, 34, 118, 105, 101, 119, 112, 111, 114, 116, 34, 32, 99, 111, 110, 116, 101,
+        110, 116, 61, 34, 119, 105, 100, 116, 104, 61, 100, 101, 118, 105, 99, 101, 45, 119, 105, 100,
+        116, 104, 44, 105, 110, 105, 116, 105, 97, 108, 45, 115, 99, 97, 108, 101, 61, 49, 34, 62,
+        60, 116, 105, 116, 108, 101, 62, 65, 116, 108, 97, 115, 32, 97, 99, 116, 105, 118, 105, 116,
+        121, 60, 47, 116, 105, 116, 108, 101, 62, 60, 108, 105, 110, 107, 32, 114, 101, 108, 61, 34,
+        115, 116, 121, 108, 101, 115, 104, 101, 101, 116, 34, 32, 104, 114, 101, 102, 61, 34, 46, 46,
+        47, 97, 115, 115, 101, 116, 115, 47, 115, 116, 121, 108, 101, 115, 46, 99, 115, 115, 34, 62,
+        60, 115, 116, 121, 108, 101, 62, 109, 97, 105, 110, 123, 109, 97, 120, 45, 119, 105, 100, 116,
+        104, 58, 54, 50, 114, 101, 109, 59, 109, 97, 114, 103, 105, 110, 58, 97, 117, 116, 111, 59,
+        112, 97, 100, 100, 105, 110, 103, 58, 50, 114, 101, 109, 32, 49, 114, 101, 109, 125, 116, 97,
+        98, 108, 101, 123, 119, 105, 100, 116, 104, 58, 49, 48, 48, 37, 59, 116, 101, 120, 116, 45,
+        97, 108, 105, 103, 110, 58, 108, 101, 102, 116, 125, 116, 100, 44, 116, 104, 123, 112, 97, 100,
+        100, 105, 110, 103, 58, 46, 54, 53, 114, 101, 109, 59, 98, 111, 114, 100, 101, 114, 45, 98,
+        111, 116, 116, 111, 109, 58, 49, 112, 120, 32, 115, 111, 108, 105, 100, 32, 35, 53, 51, 54,
+        51, 55, 57, 125, 115, 101, 99, 116, 105, 111, 110, 123, 111, 118, 101, 114, 102, 108, 111, 119,
+        58, 97, 117, 116, 111, 125, 97, 114, 116, 105, 99, 108, 101, 123, 98, 111, 114, 100, 101, 114,
+        45, 116, 111, 112, 58, 49, 112, 120, 32, 115, 111, 108, 105, 100, 32, 35, 53, 51, 54, 51,
+        55, 57, 59, 112, 97, 100, 100, 105, 110, 103, 58, 49, 114, 101, 109, 32, 48, 125, 104, 49,
+        123, 102, 111, 110, 116, 45, 115, 105, 122, 101, 58, 50, 46, 50, 114, 101, 109, 125, 104, 50,
+        123, 102, 111, 110, 116, 45, 115, 105, 122, 101, 58, 49, 46, 51, 114, 101, 109, 125, 113, 123,
+        111, 118, 101, 114, 102, 108, 111, 119, 45, 119, 114, 97, 112, 58, 97, 110, 121, 119, 104, 101,
+        114, 101, 125, 60, 47, 115, 116, 121, 108, 101, 62, 60, 109, 97, 105, 110, 62, 60, 110, 97,
+        118, 62, 60, 97, 32, 104, 114, 101, 102, 61, 34, 46, 46, 47, 100, 97, 115, 104, 98, 111,
+        97, 114, 100, 46, 104, 116, 109, 108, 34, 62, 68, 97, 115, 104, 98, 111, 97, 114, 100, 60,
+        47, 97, 62, 32, 47, 32, 60, 97, 32, 104, 114, 101, 102, 61, 34, 46, 46, 47, 106, 111,
+        117, 114, 110, 97, 108, 47, 34, 62, 74, 111, 117, 114, 110, 97, 108, 32, 97, 114, 99, 104,
+        105, 118, 101, 60, 47, 97, 62, 32, 47, 32, 60, 97, 32, 104, 114, 101, 102, 61, 34, 97,
+        99, 116, 105, 118, 105, 116, 121, 46, 106, 115, 111, 110, 34, 62, 68, 97, 116, 97, 60, 47,
+        97, 62, 60, 47, 110, 97, 118, 62
+    ]);
+    return v1;
+}
+
+fn journal_intro() -> (result: w.ByteWriter) {
+    // "<h1>Development journal · This week</h1><p>Automated editorial digest from Git history. Commit subjects are quoted from their authors. Activity does not establish verification or conformance. This rolling edition leaves the numbered archive unchanged.</p>"
+    let v1: w.ByteWriter = w.append(w.open(), [
+        60, 104, 49, 62, 68, 101, 118, 101, 108, 111, 112, 109, 101, 110, 116, 32, 106, 111, 117, 114,
+        110, 97, 108, 32, 194, 183, 32, 84, 104, 105, 115, 32, 119, 101, 101, 107, 60, 47, 104, 49,
+        62, 60, 112, 62, 65, 117, 116, 111, 109, 97, 116, 101, 100, 32, 101, 100, 105, 116, 111, 114,
+        105, 97, 108, 32, 100, 105, 103, 101, 115, 116, 32, 102, 114, 111, 109, 32, 71, 105, 116, 32,
+        104, 105, 115, 116, 111, 114, 121, 46, 32, 67, 111, 109, 109, 105, 116, 32, 115, 117, 98, 106,
+        101, 99, 116, 115, 32, 97, 114, 101, 32, 113, 117, 111, 116, 101, 100, 32, 102, 114, 111, 109,
+        32, 116, 104, 101, 105, 114, 32, 97, 117, 116, 104, 111, 114, 115, 46, 32, 65, 99, 116, 105,
+        118, 105, 116, 121, 32, 100, 111, 101, 115, 32, 110, 111, 116, 32, 101, 115, 116, 97, 98, 108,
+        105, 115, 104, 32, 118, 101, 114, 105, 102, 105, 99, 97, 116, 105, 111, 110, 32, 111, 114, 32,
+        99, 111, 110, 102, 111, 114, 109, 97, 110, 99, 101, 46, 32, 84, 104, 105, 115, 32, 114, 111,
+        108, 108, 105, 110, 103, 32, 101, 100, 105, 116, 105, 111, 110, 32, 108, 101, 97, 118, 101, 115,
+        32, 116, 104, 101, 32, 110, 117, 109, 98, 101, 114, 101, 100, 32, 97, 114, 99, 104, 105, 118,
+        101, 32, 117, 110, 99, 104, 97, 110, 103, 101, 100, 46, 60, 47, 112, 62
+    ]);
+    return v1;
+}
+
+fn dashboard_intro() -> (result: w.ByteWriter) {
+    // "<h1>Live project activity</h1><p>Each row links to the latest non-merge commit. Counts cover two adjacent seven-day windows. <a href=\"week.html\">Read the weekly digest</a>.</p><section><table><thead><tr><th>Project</th><th>Latest</th><th>7 days</th><th>Prior</th><th>Revision</th></tr></thead><tbody>"
+    let v1: w.ByteWriter = w.append(w.open(), [
+        60, 104, 49, 62, 76, 105, 118, 101, 32, 112, 114, 111, 106, 101, 99, 116, 32, 97, 99, 116,
+        105, 118, 105, 116, 121, 60, 47, 104, 49, 62, 60, 112, 62, 69, 97, 99, 104, 32, 114, 111,
+        119, 32, 108, 105, 110, 107, 115, 32, 116, 111, 32, 116, 104, 101, 32, 108, 97, 116, 101, 115,
+        116, 32, 110, 111, 110, 45, 109, 101, 114, 103, 101, 32, 99, 111, 109, 109, 105, 116, 46, 32,
+        67, 111, 117, 110, 116, 115, 32, 99, 111, 118, 101, 114, 32, 116, 119, 111, 32, 97, 100, 106,
+        97, 99, 101, 110, 116, 32, 115, 101, 118, 101, 110, 45, 100, 97, 121, 32, 119, 105, 110, 100,
+        111, 119, 115, 46, 32, 60, 97, 32, 104, 114, 101, 102, 61, 34, 119, 101, 101, 107, 46, 104,
+        116, 109, 108, 34, 62, 82, 101, 97, 100, 32, 116, 104, 101, 32, 119, 101, 101, 107, 108, 121,
+        32, 100, 105, 103, 101, 115, 116, 60, 47, 97, 62, 46, 60, 47, 112, 62, 60, 115, 101, 99,
+        116, 105, 111, 110, 62, 60, 116, 97, 98, 108, 101, 62, 60, 116, 104, 101, 97, 100, 62, 60,
+        116, 114, 62, 60, 116, 104, 62, 80, 114, 111, 106, 101, 99, 116, 60, 47, 116, 104, 62, 60,
+        116, 104, 62, 76, 97, 116, 101, 115, 116, 60, 47, 116, 104, 62, 60, 116, 104, 62, 55, 32,
+        100, 97, 121, 115, 60, 47, 116, 104, 62, 60, 116, 104, 62, 80, 114, 105, 111, 114, 60, 47,
+        116, 104, 62, 60, 116, 104, 62, 82, 101, 118, 105, 115, 105, 111, 110, 60, 47, 116, 104, 62,
+        60, 47, 116, 114, 62, 60, 47, 116, 104, 101, 97, 100, 62, 60, 116, 98, 111, 100, 121, 62
+    ]);
+    return v1;
+}
+
+record Stats { current: u64, prior: u64, active: u64 }
+
+fn main(context: ApplicationContext) -> (result: ApplicationExit)
+    capability input capability output
+    effect fs_list authorized_by input
+    effect fs_read authorized_by input
+    effect fs_write authorized_by output
+{
+    // "Expected 19 evidence files"
+    if fs_list_count() != 19 { return app.failure([
+        69, 120, 112, 101, 99, 116, 101, 100, 32, 49, 57, 32, 101, 118, 105, 100, 101, 110, 99, 101,
+        32, 102, 105, 108, 101, 115
+    ], 2); }
+    // "asof"
+    let raw_day: [byte; up_to 1024] = read(0, [97, 115, 111, 102]);
+    // "Missing UTC date"
+    if raw_day.len != 11 { return app.failure([77, 105, 115, 115, 105, 110, 103, 32, 85, 84, 67, 32, 100, 97, 116, 101], 2); }
+    let day: [byte; up_to 1024] = raw_day[0..10];
+    // "Invalid UTC date"
+    if raw_day[10] != 10 || !date_ok(day) { return app.failure([73, 110, 118, 97, 108, 105, 100, 32, 85, 84, 67, 32, 100, 97, 116, 101], 2); }
+    // Create in ascending order so later creates never shift earlier indices.
+    let blank: [byte; up_to 64] = [];
+    // "activity.html"
+    let file_a: [byte; up_to 64] = [97, 99, 116, 105, 118, 105, 116, 121, 46, 104, 116, 109, 108];
+    // "activity.json"
+    let file_b: [byte; up_to 64] = [97, 99, 116, 105, 118, 105, 116, 121, 46, 106, 115, 111, 110];
+    // "week.html"
+    let file_c: [byte; up_to 64] = [119, 101, 101, 107, 46, 104, 116, 109, 108];
+    let board: u64 = fs_create_file(file_a, blank);
+    let data: u64 = fs_create_file(file_b, blank);
+    let journal: u64 = fs_create_file(file_c, blank);
+    // "Dashboard header"
+    if !emit(board, start()) || !emit(board, dashboard_intro()) || !emit(data, json_start(day)) { return app.failure([68, 97, 115, 104, 98, 111, 97, 114, 100, 32, 104, 101, 97, 100, 101, 114], 3); }
+    // "Journal header"
+    if !emit(journal, start()) || !emit(journal, journal_intro()) { return app.failure([74, 111, 117, 114, 110, 97, 108, 32, 104, 101, 97, 100, 101, 114], 3); }
+    // "mncs-atlas" "mncs-compiler" "mncs-language" "mncs-stdlib" "mncs-test" "mncs-vm"
+    let names: [[byte; up_to 64]; 6] = [[109, 110, 99, 115, 45, 97, 116, 108, 97, 115], [109, 110, 99, 115, 45, 99, 111, 109, 112, 105, 108, 101, 114], [109, 110, 99, 115, 45, 108, 97, 110, 103, 117, 97, 103, 101], [109, 110, 99, 115, 45, 115, 116, 100, 108, 105, 98], [109, 110, 99, 115, 45, 116, 101, 115, 116], [109, 110, 99, 115, 45, 118, 109]];
+    iterate i over names carrying total: Stats = Stats { current: 0, prior: 0, active: 0 } {
+        let base: w.ByteWriter = w.append(w.open(), names[i]);
+        let offset: u64 = 1 + i * 3;
+    // ".head"
+        let head: [byte; up_to 1024] = read(offset, w.finish(w.append(base, [46, 104, 101, 97, 100])));
+    // ".now"
+        let now: u64 = number(read(offset + 1, w.finish(w.append(base, [46, 110, 111, 119]))));
+    // ".prior"
+        let old: u64 = number(read(offset + 2, w.finish(w.append(base, [46, 112, 114, 105, 111, 114]))));
+        if !valid_head(head) || now >= 100000000 || old >= 100000000 { return app.failure(names[i], 4); }
+        let row: Observation = Observation {
+            name: names[i], revision: head[0..40], date: head[40..50], subject: head[50..head.len - 1],
+            current: now, prior: old
+        };
+    // "Observation write"
+        if !emit(board, dashboard_item(row)) || !emit(data, json_item(row, i == 0)) || !emit(journal, journal_item(row)) { return app.failure([79, 98, 115, 101, 114, 118, 97, 116, 105, 111, 110, 32, 119, 114, 105, 116, 101], 5); }
+        next total = Stats { current: total.current + now, prior: total.prior + old, active: total.active + select(now > 0, 1, 0) };
+    }
+    let summary: w.ByteWriter = introduction(day, total.current, total.prior, total.active);
+    // "</main></html>"
+    let close: w.ByteWriter = w.append(w.open(), [60, 47, 109, 97, 105, 110, 62, 60, 47, 104, 116, 109, 108, 62]);
+    // "</tbody></table></section>" "Dashboard close"
+    if !emit(board, w.append(w.open(), [
+        60, 47, 116, 98, 111, 100, 121, 62, 60, 47, 116, 97, 98, 108, 101, 62, 60, 47, 115, 101,
+        99, 116, 105, 111, 110, 62
+    ])) || !emit(board, summary) || !emit(board, close) { return app.failure([68, 97, 115, 104, 98, 111, 97, 114, 100, 32, 99, 108, 111, 115, 101], 6); }
+    // "]}" "Journal close"
+    if !emit(journal, summary) || !emit(journal, close) || !emit(data, w.append(w.open(), [93, 125])) { return app.failure([74, 111, 117, 114, 110, 97, 108, 32, 99, 108, 111, 115, 101], 6); }
+    // "Rendered six observations"
+    return app.success([
+        82, 101, 110, 100, 101, 114, 101, 100, 32, 115, 105, 120, 32, 111, 98, 115, 101, 114, 118, 97,
+        116, 105, 111, 110, 115
+    ]);
+}

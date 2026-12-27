@@ -5,8 +5,13 @@ on:
     branches: [main]
     paths:
       - 'site/**'
+      - "mncs/maintenance.json"
+      - "mncs/mncs_atlas/maintenance.mncs"
+      - ".github/workflows/ci.yml"
       - '.github/workflows/pages.yml'
   workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
 
 permissions:
   contents: read
@@ -32,6 +37,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+
+      - name: Install verified native projections for this run
+        uses: actions/download-artifact@v4
+        with:
+          name: atlas-live-${{ github.run_attempt }}
+          path: site/live
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

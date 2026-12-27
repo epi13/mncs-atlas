@@ -1,0 +1,26 @@
+mncs 0.19;
+module mncs.atlas.tests.maintenance;
+use mncs.test.assertions;
+use mncs.test.suite;
+use mncs_atlas.maintenance as m;
+
+test invalid_evidence_is_not_zero_activity() -> (result: TestResult) {
+    let ok: bool = m.number([48,10]) == 0 && m.number([49,50,10]) == 12
+        && m.number([]) == 100000000 && m.number([45,49,10]) == 100000000
+        && m.number([49]) == 100000000 && !m.valid_head([97,98,99])
+        && !m.date_ok([50,48,50,54,45,49,51,45,48,49]);
+    return from_assertion(equals_bool(true, ok, 97121));
+}
+
+test escape_untrusted_subjects() -> (result: TestResult) {
+    let rendered: [byte; up_to 1024] = m.title([60,38,62]);
+    let expected: [byte; up_to 1024] = [38,108,116,59,38,97,109,112,59,38,103,116,59];
+    return from_assertion(equals_bool(true, rendered == expected, 97122));
+}
+
+test distinguish_quiet_and_resumed() -> (result: TestResult) {
+    let quiet: [byte; up_to 1024] = m.trend(0,0);
+    let resumed: [byte; up_to 1024] = m.trend(3,0);
+    let growing: [byte; up_to 1024] = m.trend(3,1);
+    return from_assertion(equals_bool(true, quiet != resumed && growing != resumed, 97123));
+}
