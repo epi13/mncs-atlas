@@ -17,25 +17,9 @@ Do not infer family architecture from repository names alone. Establish the owni
 7. If the change crosses a boundary, read the adjacent project's public contract before modifying either side.
 8. Preserve evidence, lifecycle, and authority semantics in code, documentation, tests, and prompts.
 
-For orientation-only automated discovery, run the compiled registry preflight:
+For machine orientation, read [site/registry.json](site/registry.json) and [site/atlas.json](site/atlas.json). Use the native registry validation command in README.md to verify catalog identity and dependency closure. These snapshots never outrank the owning project.
 
-```bash
-python -m registry context .
-```
-
-It emits the versioned, few-hundred-token `mncs-atlas.context-capsule/v1`
-surface with the current project, ownership, nearby projects, dependencies,
-and relevant decisions. Use `owner`, `capability`, `related`, `decisions`, and
-`find` for targeted follow-up; use `validate --fresh` when the cache may be
-stale. The published equivalent is [site/registry.json](site/registry.json),
-whose schema is [site/schema/registry.schema.json](site/schema/registry.schema.json).
-The older [site/atlas.json](site/atlas.json) remains the small human and
-operator-orientation map; its schema is [site/schema/atlas.schema.json](site/schema/atlas.schema.json).
-Atlas surfaces are non-normative projections and never outrank the owning
-project's current documentation, Commons architecture identity, or governing
-specifications.
-
-For participant admission and capability brokerage, continue into [site/admission.json](site/admission.json) (schema: [site/schema/admission.schema.json](site/schema/admission.schema.json), contract: [docs/ADMISSION.md](docs/ADMISSION.md)). Establish a session (`OUTSIDE → KNOWN → ADMITTED → SCOPED`), query capabilities through the `admission/` broker, and follow `conformant_path` on denial. Atlas grants entry, not trust: every decision names its owning subsystem.
+For participant admission and capability brokerage, continue into [site/admission.json](site/admission.json) (schema: [site/schema/admission.schema.json](site/schema/admission.schema.json), contract: [docs/ADMISSION.md](docs/ADMISSION.md)). Establish a session (`OUTSIDE → KNOWN → ADMITTED → SCOPED`), query capabilities through `mncs/admission.mncs`, and follow `conformant_path` on denial. Atlas grants entry, not trust: every decision names its owning subsystem.
 
 ## Family-wide invariants
 
@@ -103,6 +87,6 @@ Do not repair a disagreement by silently changing normative meaning. Surface the
 
 Prefer narrow, evidence-backed changes. Preserve provenance. Reuse public interfaces rather than reaching into sibling internals. Do not add hidden fallback behavior across machines, models, evaluators, or trust boundaries. When evidence is absent, report the gap.
 
-When changing the Atlas website, edit only the canonical `site/` tree, run `python scripts/sync_pages_root.py`, and let CI verify that the root GitHub Pages compatibility mirror remains byte-for-byte current. When ecosystem state changes, regenerate the derived projection with `python scripts/atlas_refresh.py` (dry run: `--check`; publish: `--publish`) rather than hand-editing `dashboard.json`, `registry.html`, or the registry — those are projector/compiler output with semantic-hash no-change detection. When changing `site/atlas.json`, keep stable IDs when possible, update its schema/relationships/entry points as needed, and verify every referenced component exists.
+When changing the website, update site/ first and copy the changed files to the root compatibility mirror. Preserve source identities. Never present a cached snapshot as a live refresh.
 
-The Development Journal is a bounded Atlas editorial surface. Recurring machine-maintained entries must go through `python -m journal_maintainer` as documented in [docs/JOURNAL_MAINTAINER.md](docs/JOURNAL_MAINTAINER.md) and [docs/JOURNAL_MAINTAINER_IMPLEMENTATION.md](docs/JOURNAL_MAINTAINER_IMPLEMENTATION.md). Routine journal publication may not rewrite specifications, sibling repositories, or unrelated Atlas files. Journal prose is not project authority. Machine-verifiable ecosystem progress is recorded separately as canonical events (`site/journal-events/`, [docs/JOURNAL_EVENTS.md](docs/JOURNAL_EVENTS.md)): proposals are public, admission requires live `mncs.family.journal.v1` policy verdicts plus the issuer key, and routine runs must not write that tree.
+The Development Journal is a bounded Atlas editorial surface. Automated synthesis is retired. Routine journal publication may not rewrite specifications, sibling repositories, or unrelated Atlas files. Journal prose is not project authority. Machine-verifiable ecosystem progress is recorded separately as canonical events (`site/journal-events/`, [docs/JOURNAL_EVENTS.md](docs/JOURNAL_EVENTS.md)): proposals are public, admission requires live `mncs.family.journal.v1` policy verdicts plus the issuer key, and routine runs must not write that tree.

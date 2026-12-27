@@ -25,7 +25,7 @@
     {
       "contract": "context-capsule",
       "fingerprint_sources": [
-        "registry/__main__.py",
+        "src/atlas/dashboard.mncs",
         "docs/REGISTRY.md"
       ],
       "kind": "orientation-capsule",
@@ -36,7 +36,7 @@
       "contract": "family-dashboard",
       "fingerprint_sources": [
         "site/dashboard.json",
-        "projector/project.py",
+        "src/atlas/dashboard.mncs",
         "docs/OPERATING_MODEL.md"
       ],
       "kind": "orientation-surface",
@@ -77,14 +77,13 @@
     }
   ],
   "entry": [
-    "python3 scripts/mncs-project-check.py",
-    "python3 -m registry build",
-    "python3 -m projector project"
+    "mncs call src/atlas/registry.mncs --module mncs.atlas.registry.v1 --function validate --args-json [] --grant-structured atlas_input --step-budget 10000000 --no-cache",
+    "mncs test tests/native/journal_dashboard_tests.mncs --library src --library ../mncs-test/native"
   ],
-  "purpose": "mncs-atlas owns non-normative family orientation: the project catalog, the compiled family registry, and the dashboard projection over live family state. Commons owns canonical architecture facts; Atlas never confers authority.",
+  "purpose": "mncs-atlas owns non-normative family orientation: the project catalog, the compiled family registry, and the dashboard projection over published family snapshots. Commons owns canonical architecture facts; Atlas never confers authority.",
   "repository": "mncs-atlas",
   "schema_version": "mncs.project-view/1",
-  "source_identity": "sha256:c521161846428c5a6daa1a0ebd97f8b8a803c35f040eda1e140a01949b84618e",
+  "source_identity": "sha256:21bbeaaff5095cc3014e52585765a7dfe52a9a71f237bb9b122a9462db541240",
   "structure": {
     "layout": "mncs.repository-layout/1",
     "surfaces": [
@@ -113,15 +112,16 @@
         "path": "site/"
       },
       {
-        "class": "host-boundary",
+        "authority": "mncs-atlas",
+        "class": "canonical",
         "classification": {
-          "authority": "none",
-          "boundary_kind": "filesystem",
+          "authority": "canonical",
+          "boundary_kind": "none",
           "lifecycle": "active",
-          "semantic_role": "platform-adapter"
+          "semantic_role": "canonical-semantic"
         },
-        "note": "Static-site, filesystem, and registry projection adapters.",
-        "path": "scripts/"
+        "note": "Native Atlas implementation.",
+        "path": "src/atlas/"
       }
     ]
   }

@@ -25,7 +25,16 @@ jobs:
       required-checks: project-tests
       boundary: atlas-mncs-checks
       fail-on-unknown: true
-      project-command: python3 scripts/mncs-project-check.py --output .mncs/project-check.json
+      project-command: |
+        set -euo pipefail
+        cmp registry/compiled.json site/registry.json
+        for f in atlas registry admission dashboard; do cmp "$f.json" "site/$f.json"; done
+        jq -e '.projects | length>0 and (map(.id)|unique|length)==length' registry.json
+        jq -e '.capabilities | length==17 and (map(.id)|unique|length)==length' admission.json
+        jq -e '.cases|length>=44 and all(.[]; .expected_status=="returned")' mncs/admission-corpus.json
+        jq -e '.projection.ecosystem | .project_count>0 and .project_count==(.projects|length)' dashboard.json
+        grep -Fq "$(cat journal-events/HEAD)" journal-events/je-*.json
+        jq -n '{schema_version:"mncs.check-result/1",id:"project-tests",provider:"mncs-atlas-project",verdict:"PASS",scope:"Atlas publication snapshots",claim:"Published registry, admission, dashboard and journal head passed structural and mirror checks.",summary:"Atlas publication checks passed.",references:[{kind:"source",path:"site/registry.json"},{kind:"source",path:"site/admission.json"},{kind:"source",path:"site/dashboard.json"},{kind:"source",path:"journal-events/HEAD"}]}' > .mncs/project-check.json
       project-check-id: project-tests
       project-provider: mncs-atlas-project
       project-result-file: .mncs/project-check.json
@@ -170,7 +179,7 @@ jobs:
           gh pr merge "$pull_request" --repo "$GITHUB_REPOSITORY" --auto --squash
 
           deadline=$((SECONDS + 900))
-          required_checks=('site-integrity' 'wasm-reproducibility' 'mncs / family-verify')
+          required_checks=('native-atlas' 'site-integrity' 'wasm-reproducibility' 'mncs / family-verify')
           while (( SECONDS < deadline )); do
             pr=$(gh pr view "$pull_request" --repo "$GITHUB_REPOSITORY" \
               --json state,headRefOid,mergeStateStatus,mergeCommit,statusCheckRollup)

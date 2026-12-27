@@ -1,0 +1,48 @@
+mncs 0.19;
+module mncs.atlas.registry.v1;
+
+// Read only the bounded identity and dependency fields. The caller cannot
+// redirect either structured grant to a different checkout or schema.
+record Entry { id: [byte; up_to 128], dependencies: [[byte; up_to 128]; up_to 128] }
+record Index { projects: [Entry; up_to 256] }
+
+fn equal(a: [byte; up_to 128], b: [byte; up_to 128]) -> (result: bool) {
+    if a.len != b.len { return false; }
+    iterate i over a carrying same: bool = true {
+        next same = same && a[i] == b[i];
+    }
+    return same;
+}
+
+fn position(rows: [Entry; up_to 256], key: [byte; up_to 128]) -> (result: u64) {
+    if key.len == 0 { return 0; }
+    iterate i over rows carrying found: u64 = 0 {
+        let hit: bool = equal(rows[i].id, key);
+        if hit && found != 0 { return 0; }
+        next found = select(hit, i + 1, found);
+    }
+    return found;
+}
+
+fn validate() -> (result: u64)
+    capability atlas_input
+    effect structured_read authorized_by atlas_input
+{
+    let source: [byte; up_to 1024] = [114,101,103,105,115,116,114,121,47,112,114,111,106,101,99,116,45,99,97,116,97,108,111,103,46,106,115,111,110];
+    let published: [byte; up_to 1024] = [115,105,116,101,47,114,101,103,105,115,116,114,121,46,106,115,111,110];
+    let catalog_schema: [byte; up_to 64] = [109,110,99,115,45,97,116,108,97,115,46,112,114,111,106,101,99,116,45,99,97,116,97,108,111,103,47,118,49];
+    let registry_schema: [byte; up_to 64] = [109,110,99,115,45,97,116,108,97,115,46,102,97,109,105,108,121,45,114,101,103,105,115,116,114,121,47,118,49];
+    let catalog: Index = structured_read(source, catalog_schema);
+    let registry: Index = structured_read(published, registry_schema);
+    if catalog.projects.len != registry.projects.len { return 0; }
+    iterate i over registry.projects carrying count: u64 = 0 {
+        let row: Entry = registry.projects[i];
+        if position(catalog.projects, row.id) == 0 || position(registry.projects, row.id) != i + 1 { return 0; }
+        iterate j over row.dependencies carrying valid: bool = true {
+            next valid = valid && position(registry.projects, row.dependencies[j]) != 0;
+        }
+        if !valid { return 0; }
+        next count = count + 1;
+    }
+    return count;
+}

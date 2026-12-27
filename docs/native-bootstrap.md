@@ -1,6 +1,6 @@
 # Gen-10 Native MNCS Atlas Bootstrap, Continuity, and Dashboard Projections
 
-The native MNCS journal, dashboard and orchestrator live in `src/atlas/`, with tests in `tests/native/`. Atlas still uses Python for verification, generation and journal maintenance, and JavaScript for the published site. The [bootstrap measurements](native-bootstrap.md) describe the native prototype at `ddf7ac2`.
+The Atlas application and tests are MNCS sources. The published site uses static HTML, CSS, data and compiled WASM artifacts. The measurements below describe the original prototype at `ddf7ac2`.
 
 ## Native Modules
 
