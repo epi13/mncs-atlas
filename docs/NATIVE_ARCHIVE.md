@@ -223,3 +223,29 @@ input, one committed and one returned 5. Replay found one valid epoch.
 This does not establish safe general concurrent writes. The qualification
 directory accumulated 367 MiB of disposable compiler caches across many
 different builds. Use --no-cache for one-off calls on constrained stores.
+
+## Decision retrieval
+
+Use the published registry from the Atlas checkout. This read-only query
+returns the registry revision and hash, each relevant decision's identity,
+owner, title, status and source path. It checks catalog closure first.
+The declared registry hash is a snapshot identifier. CI verifies the hash.
+
+```bash
+mncs-gen10 call src/atlas/decisions.mncs --library src \
+  --module mncs.atlas.decisions.v1 --function local_context \
+  --args-json '[]' --grant-structured atlas_input --step-budget 20000000
+```
+
+For another repository call context with its canonical project ID as a
+byte sequence. Unknown projects return known=false. The selection includes
+decisions owned by or affecting the project, and those linked by canonical
+authority, implementation or consumption. The local run matched the prior
+registry selection rules for all 53 projects and one unknown project.
+Atlas returned five references, including STORE-ARCH-0001 through its
+deterministic-indexing consumer relationship.
+
+The installed Environment 17d8d3b bootstrap still maps context-capsule to
+registry/__main__.py. That historical interface also returns topology and
+capability metadata. This decision query covers only one part of it. The
+installed Python bridge and active Store remain unchanged.

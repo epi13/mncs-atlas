@@ -1,0 +1,94 @@
+mncs 0.19;
+module mncs.atlas.decisions.v1;
+
+use mncs.atlas.registry.v1 as registry;
+
+// Orientation only. Keep registry freshness, authority and decision
+// provenance visible rather than copying conclusions into the journal.
+record Source { path: [byte; up_to 128] }
+record Decision {
+    id: [byte; up_to 128], title: [byte; up_to 128],
+    owner: [byte; up_to 128], status: [byte; up_to 128], source: Source,
+    affected_projects: [[byte; up_to 128]; up_to 64],
+    affected_capabilities: [[byte; up_to 128]; up_to 64]
+}
+record Claim { project: [byte; up_to 128], role: [byte; up_to 128] }
+record Capability { id: [byte; up_to 128], claims: [Claim; up_to 64] }
+record Snapshot {
+    registry_hash: [byte; up_to 128],
+    registry_revision: [byte; up_to 128],
+    projects: [registry.Entry; up_to 256],
+    decisions: [Decision; up_to 64],
+    capabilities: [Capability; up_to 128]
+}
+record Reference {
+    id: [byte; up_to 128], title: [byte; up_to 128],
+    owner: [byte; up_to 128], status: [byte; up_to 128], path: [byte; up_to 128]
+}
+record Context {
+    known: bool, project: [byte; up_to 128], registry_hash: [byte; up_to 128],
+    registry_revision: [byte; up_to 128], references: [Reference; up_to 64]
+}
+
+fn applicable(role: [byte; up_to 128]) -> (result: bool) {
+    // consumer
+    if registry.equal(role, [99, 111, 110, 115, 117, 109, 101, 114]) { return true; }
+    // canonical-authority
+    if registry.equal(role, [99, 97, 110, 111, 110, 105, 99, 97, 108, 45, 97, 117, 116, 104, 111, 114, 105, 116, 121]) { return true; }
+    // primary-implementation
+    if registry.equal(role, [112, 114, 105, 109, 97, 114, 121, 45, 105, 109, 112, 108, 101, 109, 101, 110, 116, 97, 116, 105, 111, 110]) { return true; }
+    // secondary-implementation
+    if registry.equal(role, [115, 101, 99, 111, 110, 100, 97, 114, 121, 45, 105, 109, 112, 108, 101, 109, 101, 110, 116, 97, 116, 105, 111, 110]) { return true; }
+    // experimental-implementation
+    if registry.equal(role, [101, 120, 112, 101, 114, 105, 109, 101, 110, 116, 97, 108, 45, 105, 109, 112, 108, 101, 109, 101, 110, 116, 97, 116, 105, 111, 110]) { return true; }
+    return false;
+}
+
+fn relevant(row: Decision, project: [byte; up_to 128], caps: [Capability; up_to 128]) -> (result: bool) {
+    if registry.equal(row.owner, project) { return true; }
+    iterate i over row.affected_projects carrying direct: bool = false {
+        next direct = direct || registry.equal(row.affected_projects[i], project);
+    }
+    if direct { return true; }
+    iterate j over caps carrying linked: bool = false {
+        let cap: Capability = caps[j];
+        iterate k over row.affected_capabilities carrying hit: bool = false {
+            next hit = hit || registry.equal(row.affected_capabilities[k], cap.id);
+        }
+        iterate m over cap.claims carrying claimed: bool = false {
+            next claimed = claimed || (registry.equal(cap.claims[m].project, project) && applicable(cap.claims[m].role));
+        }
+        next linked = linked || (hit && claimed);
+    }
+    return linked;
+}
+
+fn context(project: [byte; up_to 128]) -> (result: Context)
+    capability atlas_input
+    effect structured_read authorized_by atlas_input
+{
+    let path: [byte; up_to 1024] = [115,105,116,101,47,114,101,103,105,115,116,114,121,46,106,115,111,110];
+    let schema: [byte; up_to 64] = [109,110,99,115,45,97,116,108,97,115,46,102,97,109,105,108,121,45,114,101,103,105,115,116,114,121,47,118,49];
+    let s: Snapshot = structured_read(path, schema);
+    let known: bool = registry.position(s.projects, project) != 0 && registry.validate() == s.projects.len;
+    let empty: Reference = Reference { id: [], title: [], owner: [], status: [], path: [] };
+    let seed: [Reference; 64] = [empty; 64];
+    iterate i over s.decisions carrying refs: [Reference; up_to 64] = [] {
+        let row: Decision = s.decisions[i];
+        let keep: bool = known && relevant(row, project, s.capabilities);
+        let prior: [Reference; 64] = copy_span(seed, 0, refs, 0, refs.len);
+        let item: Reference = Reference { id: row.id, title: row.title, owner: row.owner, status: row.status, path: row.source.path };
+        let filled: [Reference; 64] = replace(prior, refs.len, item);
+        let n: u64 = refs.len + select(keep, 1, 0);
+        next refs = filled[0..n];
+    }
+    return Context { known: known, project: project, registry_hash: s.registry_hash, registry_revision: s.registry_revision, references: refs };
+}
+
+fn local_context() -> (result: Context)
+    capability atlas_input
+    effect structured_read authorized_by atlas_input
+{
+    // mncs-atlas
+    return context([109,110,99,115,45,97,116,108,97,115]);
+}

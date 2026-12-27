@@ -165,6 +165,18 @@ jobs:
           cd "$RUNNER_TEMP/invalid"
           verify_registry > "$RUNNER_TEMP/rejected"
           test "$(cat "$RUNNER_TEMP/rejected")" = 0
+      - name: Check direct and capability-linked Atlas decision references
+        run: |
+          set -euo pipefail
+          producer/target/debug/mncs call src/atlas/decisions.mncs --library src \
+            --module mncs.atlas.decisions.v1 --function local_context --args-json '[]' \
+            --grant-structured atlas_input --step-budget 20000000 > "$RUNNER_TEMP/decisions"
+          jq -e '
+            .call.returned[0].record.fields |
+            any(.[0]=="known" and .[1].boolean.value==true) and
+            ([.[] | select(.[0]=="references") | .[1].sequence.values[].record.fields[] |
+              select(.[0]=="id") | .[1].sequence.values | map(.byte.value) | implode] |
+              contains(["ATLAS-ADR-0001","STORE-ARCH-0001"]))' "$RUNNER_TEMP/decisions"
       - name: Exercise native journal recovery and dashboard projection
         run: |
           producer/target/debug/mncs test tests/native/journal_dashboard_tests.mncs --library src --library suites/native > "$RUNNER_TEMP/journal"
