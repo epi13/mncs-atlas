@@ -105,3 +105,43 @@ jobs:
             ($plan.input_ids|split(" "))==[$private[0].inputs[].id] and
             ([$plan.outputs|split(" ")[]|$paths["mncs-atlas:"+.]])==$private[0].outputs and
             ($plan|del(.input_ids,.input_slots,.outputs))==(($public[0]+$private[0])|del(.inputs,.outputs))' "$RUNNER_TEMP/decoded"
+  native-atlas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-language
+          ref: f06513c35583ab74258b360ca4a903d9b487f14f
+          path: producer
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-test
+          ref: 3fa0a10dd527fcb9419b9781f5d2304b95ed991c
+          path: suites
+          sparse-checkout: native/mncs/test
+          persist-credentials: false
+      - run: cargo build --locked -q --manifest-path producer/Cargo.toml -p mncs-cli
+      - name: Verify catalog identities, dependency closure and rejection of duplicate IDs
+        run: |
+          set -euo pipefail
+          cli="$PWD/producer/target/debug/mncs"
+          verify_registry() {
+            "$cli" call "$GITHUB_WORKSPACE/src/atlas/registry.mncs" --module mncs.atlas.registry.v1 --function validate --args-json '[]' --grant-structured atlas_input --step-budget 10000000 --no-cache |
+              jq -er 'select(.status=="returned" and (.call.effects|length)==2)|.call.returned[0].integer.value'
+          }
+          verify_registry > "$RUNNER_TEMP/count"
+          test "$(cat "$RUNNER_TEMP/count")" -gt 0
+          test "$(cat "$RUNNER_TEMP/count")" = "$(jq '.projects|length' registry/project-catalog.json)"
+          mkdir -p "$RUNNER_TEMP/invalid/site" "$RUNNER_TEMP/invalid/registry"
+          cp registry/project-catalog.json "$RUNNER_TEMP/invalid/registry/"
+          jq '.projects[1].id=.projects[0].id' site/registry.json > "$RUNNER_TEMP/invalid/site/registry.json"
+          cd "$RUNNER_TEMP/invalid"
+          verify_registry > "$RUNNER_TEMP/rejected"
+          test "$(cat "$RUNNER_TEMP/rejected")" = 0
+      - name: Exercise native journal recovery and dashboard projection
+        run: |
+          producer/target/debug/mncs test tests/native/journal_dashboard_tests.mncs --library src --library suites/native > "$RUNNER_TEMP/journal"
+          jq -e '.verdict=="PASS" and .summary.passed>0 and .summary.passed==.selection.available_test_count' "$RUNNER_TEMP/journal"
