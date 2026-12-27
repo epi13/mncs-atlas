@@ -29,6 +29,26 @@ jobs:
             esac
           done < <(git ls-files site/)
           cmp registry/compiled.json site/registry.json
+          digest() { jq -cSj "$1" "$2" | sha256sum | cut -d' ' -f1; }
+          test "$(digest 'del(.registry_hash,.registry_revision)' registry.json)" = "$(jq -r .registry_hash registry.json)"
+          for source in project-catalog capability-claims decisions manifest-snapshot; do
+            test "$(digest . "registry/$source.json")" = "$(jq -er --arg key "${source//-/_}" '.source_digests[$key]' registry.json)"
+          done
+          test "sha256:$(digest '.projection|del(.semantic_hash)' dashboard.json)" = "$(jq -r .semantic_hash dashboard.json)"
+          number=0
+          for entry in site/journal/20*.html; do
+            number=$((number+1))
+            grep -Fq "Development Journal · $(printf '%03d' "$number")" "$entry"
+            if grep -Fq 'journal-maintainer-provenance' "$entry"; then
+              grep -Fq 'journal-disclosure' "$entry"
+            fi
+          done
+          jq -es --rawfile head journal-events/HEAD '
+            INDEX(.[]; .event_digest) as $events |
+            reduce .[] as $item ({cursor:($head|rtrimstr("\n")),seen:[]};
+              if (.cursor as $id | .seen|index($id))!=null then error("cycle")
+              else .seen+=[.cursor] | .cursor=$events[.cursor].previous_event_digest end) |
+            .cursor=="genesis"' journal-events/je-*.json
           jq -e '.semantic_hash == .projection.semantic_hash and (.projection.ecosystem | .project_count == (.projects|length) and .project_count>0)' dashboard.json
           grep -Fq "$(jq -r .semantic_hash dashboard.json)" dashboard.html
           jq -es --rawfile head journal-events/HEAD '
@@ -98,9 +118,10 @@ jobs:
               elif .sequence.values==[] then ""
               else [.sequence.values[]|decode] end;
             .call.returned[0]|decode' "$RUNNER_TEMP/plan" | iconv -f UTF-8 -t ISO-8859-1 > "$RUNNER_TEMP/decoded"
-          jq -e --slurpfile public site/assets/projection-plan.json --slurpfile private mncs/pipeline-plan.json --slurpfile inventory .mncs/projections.json '
+          jq -e --slurpfile public site/assets/projection-plan.json --slurpfile private mncs/pipeline-plan.json --slurpfile inventory mncs/snapshot-inventory.json '
             ($inventory[0].projections|map({key:.id,value:.output})|from_entries) as $paths |
             . as $plan |
+            ([$inventory[0].subjects[]|{slot,path,repo:(.repository//"mncs-atlas"),format:(.format//"json")}]|sort_by(.slot))==([$private[0].inputs[]|del(.id)]|sort_by(.slot)) and
             ($plan.input_slots|split(" "))==[$private[0].inputs[].slot] and
             ($plan.input_ids|split(" "))==[$private[0].inputs[].id] and
             ([$plan.outputs|split(" ")[]|$paths["mncs-atlas:"+.]])==$private[0].outputs and
@@ -145,3 +166,52 @@ jobs:
         run: |
           producer/target/debug/mncs test tests/native/journal_dashboard_tests.mncs --library src --library suites/native > "$RUNNER_TEMP/journal"
           jq -e '.verdict=="PASS" and .summary.passed>0 and .summary.passed==.selection.available_test_count' "$RUNNER_TEMP/journal"
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-vm
+          ref: 0fd248adf89c1f1724cd372b4bab0ae21092affd
+          path: deps/vm
+          sparse-checkout: src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-doctor
+          ref: 404449ded68218426763e0d10896a7c50e78460b
+          path: deps/doctor
+          sparse-checkout: src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-debug
+          ref: 2a12110e4b676b65911bde4a6250f643e9c63780
+          path: deps/debug
+          sparse-checkout: src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-environment
+          ref: f94c2f6c8c9971345baea08f5a7aaf8992899270
+          path: deps/environment
+          sparse-checkout: src
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-stdlib
+          ref: 90eaa0c5a94355ab7f3ecaf46c0f93c79d62e4b0
+          path: deps/stdlib
+          sparse-checkout: library
+          persist-credentials: false
+      - name: Exercise continuity across Doctor, Debug, VM and Environment
+        run: |
+          set -euo pipefail
+          # The 0.19 bootstrap resolver maps the module namespace to a directory.
+          cp -r deps/environment/src/env deps/environment/src/environment
+          # Give the same 128 false values an explicit expected type before replace.
+          # This affects only the temporary VM source checkout.
+          grep -Fq 'replace([false; 128], dag.root, true)' deps/vm/src/vm/dag.mncs
+          sed -i 's/let init_ref: \[bool; 128\] = replace(\[false; 128\],/let empty_refs: [bool; 128] = [false; 128];\n    let init_ref: [bool; 128] = replace(empty_refs,/' deps/vm/src/vm/dag.mncs
+          producer/target/debug/mncs test tests/native/orchestrator_continuity_tests.mncs \
+            --library src --library suites/native --library deps/stdlib/library \
+            --library deps/vm/src --library deps/doctor/src --library deps/debug/src \
+            --library deps/environment/src --step-budget 10000000 > "$RUNNER_TEMP/continuity"
+          jq -e '.verdict=="PASS" and .summary.passed>=2 and .summary.passed==.selection.available_test_count' "$RUNNER_TEMP/continuity"

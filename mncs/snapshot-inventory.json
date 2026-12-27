@@ -1,0 +1,140 @@
+{
+  "projections": [
+    {
+      "id": "mncs-atlas:overview",
+      "output": "README.md"
+    },
+    {
+      "id": "mncs-atlas:project-view",
+      "output": ".mncs/project-view.json"
+    },
+    {
+      "id": "mncs-atlas:registry",
+      "output": "registry/compiled.json"
+    },
+    {
+      "id": "mncs-atlas:registry-json",
+      "output": "site/registry.json"
+    },
+    {
+      "id": "mncs-atlas:registry-page",
+      "output": "site/registry.html"
+    },
+    {
+      "id": "mncs-atlas:registry-page-mirror",
+      "output": "registry.html"
+    },
+    {
+      "id": "mncs-atlas:dashboard",
+      "output": "site/dashboard.json"
+    },
+    {
+      "id": "mncs-atlas:dashboard-mirror",
+      "output": "dashboard.json"
+    },
+    {
+      "id": "mncs-atlas:dashboard-noscript",
+      "output": "site/dashboard.html"
+    },
+    {
+      "id": "mncs-atlas:dashboard-page-mirror",
+      "output": "dashboard.html"
+    },
+    {
+      "id": "mncs-atlas:registry-json-mirror",
+      "output": "registry.json"
+    }
+  ],
+  "subjects": [
+    {
+      "subject": "mncs-atlas:catalog",
+      "slot": "catalog",
+      "path": "registry/project-catalog.json",
+      "required": false
+    },
+    {
+      "subject": "mncs-atlas:compiled",
+      "slot": "compiled",
+      "path": "registry/compiled.json",
+      "required": false
+    },
+    {
+      "subject": "family:manifests",
+      "slot": "manifests",
+      "path": ".mncs/project.json",
+      "repository": "*",
+      "required": false
+    },
+    {
+      "subject": "MNCS-Commons:participation",
+      "slot": "participation",
+      "path": "family/participation-v1.json",
+      "repository": "MNCS-Commons",
+      "required": false
+    },
+    {
+      "subject": "MNCS-Commons:architecture",
+      "slot": "architecture",
+      "path": "family/architecture-model-v1.json",
+      "repository": "MNCS-Commons",
+      "required": false
+    },
+    {
+      "subject": "MNCS-Commons:edges",
+      "slot": "edges",
+      "path": "family/semantic-edges-v1.json",
+      "repository": "MNCS-Commons",
+      "required": false
+    },
+    {
+      "subject": "MNCS-Commons:deltas",
+      "slot": "deltas",
+      "path": "family/architecture-delta-history-v1.json",
+      "repository": "MNCS-Commons",
+      "required": false
+    },
+    {
+      "subject": "MNCS-Commons:verification",
+      "slot": "verification",
+      "path": "family-verification-checks-v1.json",
+      "repository": "MNCS-Commons",
+      "required": false
+    },
+    {
+      "subject": "MNCS-Commons:native-status",
+      "slot": "native_status",
+      "path": "native-userland-status.json",
+      "repository": "MNCS-Commons",
+      "required": false
+    },
+    {
+      "subject": "MNCS-Commons:pressures",
+      "slot": "pressures",
+      "path": "pressures/records",
+      "repository": "MNCS-Commons",
+      "format": "json-dir",
+      "required": false
+    },
+    {
+      "subject": "mncs-store:verification",
+      "slot": "store_verification",
+      "path": "family-verification-checks-v1.json",
+      "repository": "mncs-store",
+      "required": false
+    },
+    {
+      "subject": "mncs-store:native-status",
+      "slot": "store_native_status",
+      "path": "native-userland-status.json",
+      "repository": "mncs-store",
+      "required": false
+    },
+    {
+      "subject": "mncs-atlas:journal",
+      "slot": "journal",
+      "path": "journal-events",
+      "format": "json-dir",
+      "required": false
+    }
+  ]
+}

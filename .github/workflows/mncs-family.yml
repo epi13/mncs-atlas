@@ -179,7 +179,7 @@ jobs:
           gh pr merge "$pull_request" --repo "$GITHUB_REPOSITORY" --auto --squash
 
           deadline=$((SECONDS + 900))
-          required_checks=('site-integrity' 'wasm-reproducibility' 'mncs / family-verify')
+          required_checks=('native-atlas' 'site-integrity' 'wasm-reproducibility' 'mncs / family-verify')
           while (( SECONDS < deadline )); do
             pr=$(gh pr view "$pull_request" --repo "$GITHUB_REPOSITORY" \
               --json state,headRefOid,mergeStateStatus,mergeCommit,statusCheckRollup)

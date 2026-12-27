@@ -1,9 +1,8 @@
 {
   "schema_version": "mncs.project-intent/1",
-  "purpose": "mncs-atlas owns non-normative family orientation: the project catalog, the compiled family registry, and the dashboard projection over live family state. Commons owns canonical architecture facts; Atlas never confers authority.",
+  "purpose": "mncs-atlas owns non-normative family orientation: the project catalog, the compiled family registry, and the dashboard projection over published family snapshots. Commons owns canonical architecture facts; Atlas never confers authority.",
   "entry": [
-    "python3 scripts/mncs-project-check.py",
-    "python3 -m registry build",
-    "python3 -m projector project"
+    "mncs call src/atlas/registry.mncs --module mncs.atlas.registry.v1 --function validate --args-json [] --grant-structured atlas_input --step-budget 10000000 --no-cache",
+    "mncs test tests/native/journal_dashboard_tests.mncs --library src --library ../mncs-test/native"
   ]
 }
