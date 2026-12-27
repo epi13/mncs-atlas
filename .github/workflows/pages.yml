@@ -3,12 +3,6 @@ name: Deploy MNCS Atlas to GitHub Pages
 on:
   push:
     branches: [main]
-    paths:
-      - 'site/**'
-      - "mncs/maintenance.json"
-      - "mncs/mncs_atlas/maintenance.mncs"
-      - ".github/workflows/ci.yml"
-      - '.github/workflows/pages.yml'
   workflow_dispatch:
   schedule:
     - cron: "17 */6 * * *"
@@ -27,8 +21,12 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
+  evidence:
+    uses: ./.github/workflows/mncs-family.yml
+    permissions:
+      contents: read
   deploy:
-    needs: verify
+    needs: [verify, evidence]
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -43,6 +41,12 @@ jobs:
         with:
           name: atlas-live-${{ github.run_attempt }}
           path: site/live
+
+      - name: Install the badge and sidecar from this verification
+        uses: actions/download-artifact@v4
+        with:
+          name: atlas-badge-${{ github.run_attempt }}
+          path: site/evidence
 
       - name: Configure Pages
         uses: actions/configure-pages@v5
