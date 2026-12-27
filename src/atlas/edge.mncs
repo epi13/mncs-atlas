@@ -1,0 +1,20 @@
+mncs 0.19;
+module mncs.atlas.edge;
+
+// Compare two public journal references, including the sha256: prefix.
+// The full archive verifier independently authenticates the source bytes.
+fn linked(parent: [byte; up_to 128], previous: [byte; up_to 128]) -> (result: bool) {
+    if parent.len != 71 || previous.len != 71 { return false; }
+    let prefix: [byte; 7] = [115,104,97,50,53,54,58];
+    iterate i up_to 71 carrying valid: bool = true {
+        let c: byte = parent[i];
+        if c != previous[i] { return false; }
+        if i < 7 {
+            if c != prefix[i] { return false; }
+        } else {
+            if !((c >= 48 && c <= 57) || (c >= 97 && c <= 102)) { return false; }
+        }
+        next valid = valid;
+    }
+    return valid;
+}

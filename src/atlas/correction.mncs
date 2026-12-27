@@ -1,0 +1,177 @@
+mncs 0.19;
+// Consume MNCS Test evidence in an operator-granted evidence directory.
+// This adapter is specific to the Atlas pressure-closure regression.
+module mncs.atlas.correction.v1;
+use mncs.atlas.archive.v1 as store;
+use mncs.atlas.journal.v1 as journal;
+use mncs.atlas.dashboard.v1 as dashboard;
+use mncs.doc.live_engine.v1 as doc;
+use mncs.doc.live_io.v1 as io;
+use mncs.platform.fs_durable.v1 as fs;
+use mncs.environment.live_ops.v1 as env;
+
+record Execution { artifact_sha256: [byte; up_to 64] }
+record Assertion { assertion_code: u64, failures: u64, verdict: [byte; up_to 16], authority: [byte; up_to 32] }
+record Case { id: [byte; up_to 256], verdict: [byte; up_to 16], native_result: Assertion }
+record Report { execution: Execution, verdict: [byte; up_to 16], tests: [Case; up_to 16] }
+
+fn regression(r: Report, expected: [byte; up_to 1024], failures: u64) -> (result: bool) {
+    if !doc.same_projection(r.verdict, expected) { return false; }
+    iterate i over r.tests carrying hits: u64 = 0 {
+        let t: Case = r.tests[i];
+        let a: Assertion = t.native_result;
+        // mncs:0.2:test-case:mncs.atlas.tests.journal_dashboard::hypothesis_cannot_close_pressure::2699fec5c4baf7c898af3fe5043bb1eed17c4ff2f5ed58c5d94a5c8cd6df91cf
+        let matched: bool = doc.same_projection(t.id, [
+        109, 110, 99, 115, 58, 48, 46, 50, 58, 116, 101, 115, 116, 45, 99, 97, 115, 101, 58, 109,
+        110, 99, 115, 46, 97, 116, 108, 97, 115, 46, 116, 101, 115, 116, 115, 46, 106, 111, 117, 114,
+        110, 97, 108, 95, 100, 97, 115, 104, 98, 111, 97, 114, 100, 58, 58, 104, 121, 112, 111, 116,
+        104, 101, 115, 105, 115, 95, 99, 97, 110, 110, 111, 116, 95, 99, 108, 111, 115, 101, 95, 112,
+        114, 101, 115, 115, 117, 114, 101, 58, 58, 50, 54, 57, 57, 102, 101, 99, 53, 99, 52, 98,
+        97, 102, 55, 99, 56, 57, 56, 97, 102, 51, 102, 101, 53, 48, 52, 51, 98, 98, 49, 101,
+        101, 100, 49, 55, 99, 52, 102, 102, 50, 102, 53, 101, 100, 53, 56, 99, 53, 100, 57, 52,
+        97, 53, 99, 56, 99, 100, 54, 100, 102, 57, 49, 99, 102
+    ]);
+        let good: bool = a.assertion_code == 97102 && a.failures == failures
+            && doc.same_projection(t.verdict, expected) && doc.same_projection(a.verdict, expected)
+            // native_suite
+            && doc.same_projection(a.authority, [110, 97, 116, 105, 118, 101, 95, 115, 117, 105, 116, 101]);
+        next hits = hits + select(matched, select(good, 1, 2), 0);
+    }
+    return hits == 1;
+}
+
+fn valid_hash(h: [byte; up_to 64]) -> (result: bool) {
+    if h.len != 64 { return false; }
+    iterate i up_to 64 carrying ok: bool = true {
+        let c: u64 = h[i] as u64;
+        next ok = ok && ((c >= 48 && c <= 57) || (c >= 97 && c <= 102));
+    }
+    return ok;
+}
+
+fn evidence_id(h: [byte; up_to 64]) -> (result: u64) {
+    iterate i up_to 8 carrying value: u64 = 0 {
+        next value = (value << 8) | (h[i] as u64);
+    }
+    return value;
+}
+
+fn derive() -> (result: [byte; up_to 1024])
+    capability atlas_input
+    effect structured_read authorized_by atlas_input
+{
+    // mncs.test-result/1
+    let schema: [byte; up_to 64] = [109, 110, 99, 115, 46, 116, 101, 115, 116, 45, 114, 101, 115, 117, 108, 116, 47, 49];
+    // before.json
+    let before: Report = structured_read([98, 101, 102, 111, 114, 101, 46, 106, 115, 111, 110], schema);
+    // after.json
+    let after: Report = structured_read([97, 102, 116, 101, 114, 46, 106, 115, 111, 110], schema);
+    // FAIL
+    // PASS
+    if !regression(before, [70, 65, 73, 76], 1) || !regression(after, [80, 65, 83, 83], 0) { return []; }
+    let old: [byte; up_to 64] = before.execution.artifact_sha256;
+    let new_hash: [byte; up_to 64] = after.execution.artifact_sha256;
+    if !valid_hash(old) || !valid_hash(new_hash) || fs.bytes_eq_64(old, new_hash) { return []; }
+    let opened: journal.JournalUpdateResult = journal.journal_record(journal.journal_init(1), 1, 10, 1, 1, true, 97102, evidence_id(old));
+    let fixed: journal.JournalUpdateResult = journal.journal_record(opened.journal, 1, 10, 3, 4, true, 97102, evidence_id(new_hash));
+    let recovered: journal.JournalRecoveryResult = journal.journal_recover(fixed.journal);
+    let cap: dashboard.ContextCapsule = dashboard.retrieve_context_capsule(recovered.journal, 1, 10, 1, 2);
+    if !opened.accepted || !fixed.accepted || recovered.recovered_entries != 2
+        || !cap.capsule_fresh || cap.relevant_verified_corrections != 1
+        || recovered.journal.entries[0].superseded_by != 1 { return []; }
+    // {"schema_version":"mncs.atlas.correction/1","project":"epi13/mncs-atlas","campaign":"gen10-atlas-continuity","test":"mncs:0.2:test-case:mncs.atlas.tests.journal_dashboard::hypothesis_cannot_close_pressure::2699fec5c4baf7c898af3fe5043bb1eed17c4ff2f5ed58c5d94a5c8cd6df91cf","pressure":"hypothesis could close an open pressure","correction":"require VerifiedOutcome and a nonzero pressure identity","remaining":"check downstream callers on newer compiler builds","entries":[{"epoch":1,"repo_id":1,"compiler_gen":10,"event_kind":1,"evidence_class":1,"pressure_id":97102,"superseded_by":1,"verdict":"FAIL","source":"before.json","artifact_sha256":"
+    let first: [byte; up_to 1024] = doc.append_to_1024([
+        123, 34, 115, 99, 104, 101, 109, 97, 95, 118, 101, 114, 115, 105, 111, 110, 34, 58, 34, 109,
+        110, 99, 115, 46, 97, 116, 108, 97, 115, 46, 99, 111, 114, 114, 101, 99, 116, 105, 111, 110,
+        47, 49, 34, 44, 34, 112, 114, 111, 106, 101, 99, 116, 34, 58, 34, 101, 112, 105, 49, 51,
+        47, 109, 110, 99, 115, 45, 97, 116, 108, 97, 115, 34, 44, 34, 99, 97, 109, 112, 97, 105,
+        103, 110, 34, 58, 34, 103, 101, 110, 49, 48, 45, 97, 116, 108, 97, 115, 45, 99, 111, 110,
+        116, 105, 110, 117, 105, 116, 121, 34, 44, 34, 116, 101, 115, 116, 34, 58, 34, 109, 110, 99,
+        115, 58, 48, 46, 50, 58, 116, 101, 115, 116, 45, 99, 97, 115, 101, 58, 109, 110, 99, 115,
+        46, 97, 116, 108, 97, 115, 46, 116, 101, 115, 116, 115, 46, 106, 111, 117, 114, 110, 97, 108,
+        95, 100, 97, 115, 104, 98, 111, 97, 114, 100, 58, 58, 104, 121, 112, 111, 116, 104, 101, 115,
+        105, 115, 95, 99, 97, 110, 110, 111, 116, 95, 99, 108, 111, 115, 101, 95, 112, 114, 101, 115,
+        115, 117, 114, 101, 58, 58, 50, 54, 57, 57, 102, 101, 99, 53, 99, 52, 98, 97, 102, 55,
+        99, 56, 57, 56, 97, 102, 51, 102, 101, 53, 48, 52, 51, 98, 98, 49, 101, 101, 100, 49,
+        55, 99, 52, 102, 102, 50, 102, 53, 101, 100, 53, 56, 99, 53, 100, 57, 52, 97, 53, 99,
+        56, 99, 100, 54, 100, 102, 57, 49, 99, 102, 34, 44, 34, 112, 114, 101, 115, 115, 117, 114,
+        101, 34, 58, 34, 104, 121, 112, 111, 116, 104, 101, 115, 105, 115, 32, 99, 111, 117, 108, 100,
+        32, 99, 108, 111, 115, 101, 32, 97, 110, 32, 111, 112, 101, 110, 32, 112, 114, 101, 115, 115,
+        117, 114, 101, 34, 44, 34, 99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 34, 58, 34, 114,
+        101, 113, 117, 105, 114, 101, 32, 86, 101, 114, 105, 102, 105, 101, 100, 79, 117, 116, 99, 111,
+        109, 101, 32, 97, 110, 100, 32, 97, 32, 110, 111, 110, 122, 101, 114, 111, 32, 112, 114, 101,
+        115, 115, 117, 114, 101, 32, 105, 100, 101, 110, 116, 105, 116, 121, 34, 44, 34, 114, 101, 109,
+        97, 105, 110, 105, 110, 103, 34, 58, 34, 99, 104, 101, 99, 107, 32, 100, 111, 119, 110, 115,
+        116, 114, 101, 97, 109, 32, 99, 97, 108, 108, 101, 114, 115, 32, 111, 110, 32, 110, 101, 119,
+        101, 114, 32, 99, 111, 109, 112, 105, 108, 101, 114, 32, 98, 117, 105, 108, 100, 115, 34, 44,
+        34, 101, 110, 116, 114, 105, 101, 115, 34, 58, 91, 123, 34, 101, 112, 111, 99, 104, 34, 58,
+        49, 44, 34, 114, 101, 112, 111, 95, 105, 100, 34, 58, 49, 44, 34, 99, 111, 109, 112, 105,
+        108, 101, 114, 95, 103, 101, 110, 34, 58, 49, 48, 44, 34, 101, 118, 101, 110, 116, 95, 107,
+        105, 110, 100, 34, 58, 49, 44, 34, 101, 118, 105, 100, 101, 110, 99, 101, 95, 99, 108, 97,
+        115, 115, 34, 58, 49, 44, 34, 112, 114, 101, 115, 115, 117, 114, 101, 95, 105, 100, 34, 58,
+        57, 55, 49, 48, 50, 44, 34, 115, 117, 112, 101, 114, 115, 101, 100, 101, 100, 95, 98, 121,
+        34, 58, 49, 44, 34, 118, 101, 114, 100, 105, 99, 116, 34, 58, 34, 70, 65, 73, 76, 34,
+        44, 34, 115, 111, 117, 114, 99, 101, 34, 58, 34, 98, 101, 102, 111, 114, 101, 46, 106, 115,
+        111, 110, 34, 44, 34, 97, 114, 116, 105, 102, 97, 99, 116, 95, 115, 104, 97, 50, 53, 54,
+        34, 58, 34
+    ], old);
+    // "},{"epoch":1,"repo_id":1,"compiler_gen":10,"event_kind":3,"evidence_class":4,"pressure_id":97102,"verdict":"PASS","source":"after.json","artifact_sha256":"
+    let second: [byte; up_to 1024] = store.join(first, [
+        34, 125, 44, 123, 34, 101, 112, 111, 99, 104, 34, 58, 49, 44, 34, 114, 101, 112, 111, 95,
+        105, 100, 34, 58, 49, 44, 34, 99, 111, 109, 112, 105, 108, 101, 114, 95, 103, 101, 110, 34,
+        58, 49, 48, 44, 34, 101, 118, 101, 110, 116, 95, 107, 105, 110, 100, 34, 58, 51, 44, 34,
+        101, 118, 105, 100, 101, 110, 99, 101, 95, 99, 108, 97, 115, 115, 34, 58, 52, 44, 34, 112,
+        114, 101, 115, 115, 117, 114, 101, 95, 105, 100, 34, 58, 57, 55, 49, 48, 50, 44, 34, 118,
+        101, 114, 100, 105, 99, 116, 34, 58, 34, 80, 65, 83, 83, 34, 44, 34, 115, 111, 117, 114,
+        99, 101, 34, 58, 34, 97, 102, 116, 101, 114, 46, 106, 115, 111, 110, 34, 44, 34, 97, 114,
+        116, 105, 102, 97, 99, 116, 95, 115, 104, 97, 50, 53, 54, 34, 58, 34
+    ]);
+    // "}]}
+    return store.join(doc.append_to_1024(second, new_hash), [34, 125, 93, 125, 10]);
+}
+
+fn checkpoint() -> (result: bool)
+    capability atlas_input
+    capability fs_root
+    effect structured_read authorized_by atlas_input
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    // correction.commit
+    if !store.committed() || fs.fs_find_entry([99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 46, 99, 111, 109, 109, 105, 116]) < 1024 { return false; }
+    // correction.json
+    if fs.fs_find_entry([99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 46, 106, 115, 111, 110]) < 1024 { return false; }
+    if !env.is_valid_session_bytes(fs.fs_read_regular_64(env.name_session_file())) { return false; }
+    let packet: [byte; up_to 1024] = derive();
+    if packet.len == 0 { return false; }
+    // correction.json
+    // correction.tmp
+    let written: io.DurableOpReceipt = doc.fs_durable_write_1024([99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 46, 106, 115, 111, 110], [99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 46, 116, 109, 112], packet);
+    if written.status != 0 || !written.verified_readback { return false; }
+    let seal: [byte; up_to 64] = store.evidence_seal();
+    if seal.len != 32 { return false; }
+    // correction.commit
+    // correction.commit.tmp
+    let marker: fs.DurableOpReceipt = fs.fs_durable_replace([99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 46, 99, 111, 109, 109, 105, 116], [99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 46, 99, 111, 109, 109, 105, 116, 46, 116, 109, 112], seal, 0, false);
+    if marker.status != 0 || !marker.verified_readback { return false; }
+    let saved: fs.DurableOpReceipt = env.env_live_checkpoint(1);
+    return saved.status == 0 && saved.verified_readback;
+}
+
+fn resume() -> (result: [byte; up_to 1024])
+    capability atlas_input
+    capability fs_root
+    effect structured_read authorized_by atlas_input
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    if !store.committed() { return []; }
+    // correction.json
+    let packet: [byte; up_to 1024] = doc.fs_read_file_1024([99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 46, 106, 115, 111, 110]);
+    if packet.len == 0 || !doc.same_projection(packet, store.handoff()) || !doc.same_projection(packet, derive()) { return []; }
+    let continued: env.LiveContinueReceipt = env.env_live_continue(1, true);
+    if !continued.recovered || continued.next_step != 2 { return []; }
+    return packet;
+}

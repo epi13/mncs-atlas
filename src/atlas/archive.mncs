@@ -1,0 +1,260 @@
+mncs 0.19;
+module mncs.atlas.archive.v1;
+
+use mncs.atlas.archive_lock.v1 as lock;
+use mncs.platform.fs_durable.v1 as fs;
+use mncs.doc.live_engine.v1 as doc;
+use mncs.std.sha256.v1 as sha;
+
+fn verified(name: [byte; up_to 64], digest: [byte; 32]) -> (result: bool)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let i: u64 = fs.fs_find_entry(name);
+    if !doc.valid_source(i) { return false; }
+    return doc.bytes32_eq(doc.fs_sha256_file(i), digest);
+}
+
+fn transfer(source: u64, target: u64, offset: u64, size: u64) -> (result: u64)
+    capability fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    if offset >= size { return 0; }
+    let block: [byte; up_to 64] = fs_read_bytes_at(source, offset, 64);
+    return fs_append_bytes_at(target, block);
+}
+
+// Publish an immutable event. Interrupted stages are never retrieval targets.
+fn publish(row: lock.Binding) -> (result: bool)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    if fs.fs_find_entry(row.target) < 1024 {
+        return verified(row.target, row.digest);
+    }
+    if !verified(row.source, row.digest) { return false; }
+    // atlas.pending
+    let stage: [byte; up_to 64] = [97, 116, 108, 97, 115, 46, 112, 101, 110, 100, 105, 110, 103];
+    if fs.fs_find_entry(stage) < 1024 { return false; }
+    let src: u64 = fs.fs_find_entry(row.source);
+    let size: u64 = fs_entry_size_at(src);
+    let first: [byte; up_to 64] = fs_read_bytes_at(src, 0, 64);
+    let pending: u64 = fs_create_file(stage, first);
+    let current: u64 = fs.fs_find_entry(row.source);
+    iterate i up_to 63 carrying count: u64 = first.len {
+        next count = count + transfer(current, pending, (i + 1) * 64, size);
+    }
+    if count != size || !verified(stage, row.digest) { return false; }
+    let barrier: u64 = fs_sync_at(pending);
+    if barrier == 0 { return false; }
+    let final: u64 = fs_rename_at(pending, row.target);
+    let durable: u64 = fs_sync_at(final);
+    return durable > 0 && verified(row.target, row.digest);
+}
+
+fn committed() -> (result: bool)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if !verified([72,69,65,68], lock.head_hash()) { return false; }
+    // atlas.commit
+    let key: [byte; up_to 64] = [97, 116, 108, 97, 115, 46, 99, 111, 109, 109, 105, 116];
+    let i: u64 = fs.fs_find_entry(key);
+    if !doc.valid_source(i) { return false; }
+    let h: [byte; 32] = lock.head_hash();
+    let expected: [byte; up_to 64] = h[0..32];
+    return fs_entry_size_at(i) == 32 && fs.bytes_eq_64(fs.fs_read_regular_64(key), expected);
+}
+
+fn migrate() -> (result: bool)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    // HEAD
+    if !verified([72, 69, 65, 68], lock.head_hash()) { return false; }
+    // atlas.commit
+    if fs.fs_find_entry([97, 116, 108, 97, 115, 46, 99, 111, 109, 109, 105, 116]) < 1024 { return false; }
+    if !publish(lock.event0()) { return false; }
+    if !publish(lock.event1()) { return false; }
+    if !publish(lock.event2()) { return false; }
+    let h: [byte; 32] = lock.head_hash();
+    let data: [byte; up_to 64] = h[0..32];
+    // atlas.commit
+    // atlas.commit.tmp
+    let receipt: fs.DurableOpReceipt = fs.fs_durable_replace([97, 116, 108, 97, 115, 46, 99, 111, 109, 109, 105, 116], [97, 116, 108, 97, 115, 46, 99, 111, 109, 109, 105, 116, 46, 116, 109, 112], data, 0, false);
+    return receipt.status == 0 && receipt.verified_readback && committed();
+}
+
+fn field(idx: u64, span: lock.Span) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_read authorized_by fs_root
+{
+    let a: [byte; up_to 64] = fs_read_bytes_at(idx, span.start, select(span.size > 64, 64, span.size));
+    let b: [byte; up_to 1024] = doc.append_to_1024([], a);
+    if span.size <= 64 { return b; }
+    let c: [byte; up_to 64] = fs_read_bytes_at(idx, span.start + 64, span.size - 64);
+    return doc.append_to_1024(b, c);
+}
+
+fn join(a: [byte; up_to 1024], b: [byte; up_to 1024]) -> (result: [byte; up_to 1024]) {
+    let buf: [byte; 1024] = [0; 1024];
+    let x: [byte; 1024] = copy_span(buf, 0, a, 0, a.len);
+    let y: [byte; 1024] = copy_span(x, a.len, b, 0, b.len);
+    return y[0..a.len + b.len];
+}
+
+fn capsule(row: lock.Binding) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if !committed() || !verified(row.target, row.digest) { return []; }
+    let i: u64 = fs.fs_find_entry(row.target);
+    let a: [byte; up_to 1024] = join([35, 32], field(i, row.subject));
+    // Project
+    let b: [byte; up_to 1024] = join(join(a, [10, 80, 114, 111, 106, 101, 99, 116, 32, 32]), field(i, row.project));
+    // Campaign
+    let c: [byte; up_to 1024] = join(join(b, [10, 67, 97, 109, 112, 97, 105, 103, 110, 32, 32]), field(i, row.campaign));
+    // Event
+    let d: [byte; up_to 1024] = join(join(c, [10, 69, 118, 101, 110, 116, 32, 32]), field(i, row.id));
+    // Historical trust
+    let e: [byte; up_to 1024] = join(join(d, [10, 72, 105, 115, 116, 111, 114, 105, 99, 97, 108, 32, 116, 114, 117, 115, 116, 32, 32]), field(i, row.trust));
+    // Outcome
+    let f: [byte; up_to 1024] = join(join(e, [10, 79, 117, 116, 99, 111, 109, 101, 32, 32]), field(i, row.outcome));
+    // Evidence
+    let g: [byte; up_to 1024] = join(join(f, [10, 69, 118, 105, 100, 101, 110, 99, 101, 32, 32]), field(i, row.evidence));
+    // Previous
+    let h: [byte; up_to 1024] = join(join(g, [10, 80, 114, 101, 118, 105, 111, 117, 115, 32, 32]), field(i, row.predecessor));
+    // Digest
+    return join(join(join(h, [10, 68, 105, 103, 101, 115, 116, 32, 32]), field(i, row.identity)), [10]);
+}
+
+// Identity, repository, campaign, evidence and predecessor traversal use
+// the signed snapshot's field offsets. Return the newest matching event.
+fn lookup(row: lock.Binding, key: [byte; up_to 1024]) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let idx: u64 = fs.fs_find_entry(row.target);
+    if !doc.valid_source(idx) { return []; }
+    if fs_entry_size_at(idx) < row.trust.start + row.trust.size { return []; }
+    let matches: bool = doc.same_projection(key, field(idx, row.id))
+        || doc.same_projection(key, field(idx, row.project))
+        || doc.same_projection(key, field(idx, row.campaign))
+        || doc.same_projection(key, field(idx, row.evidence))
+        || doc.same_projection(key, field(idx, row.identity));
+    if !matches { return []; }
+    return capsule(row);
+}
+
+fn find(key: [byte; up_to 1024]) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let latest: [byte; up_to 1024] = lookup(lock.event2(), key);
+    if latest.len > 0 { return latest; }
+    let policy: [byte; up_to 1024] = lookup(lock.event1(), key);
+    if policy.len > 0 { return policy; }
+    return lookup(lock.event0(), key);
+}
+
+fn current() -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    return capsule(lock.event2());
+}
+
+// Read the Commons snapshot as external evidence only. Any revision
+// change invalidates this binding until the new digest is reviewed.
+fn pressure(key: [byte; up_to 1024]) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    // MNCS-LANG-4219A56741DB.json
+    let name: [byte; up_to 64] = [77, 78, 67, 83, 45, 76, 65, 78, 71, 45, 52, 50, 49, 57, 65, 53, 54, 55, 52, 49, 68, 66, 46, 106, 115, 111, 110];
+    if !verified(name, [163, 132, 49, 66, 116, 177, 31, 203, 170, 224, 238, 35, 234, 158, 40, 73, 187, 86, 30, 244, 66, 88, 205, 30, 19, 21, 121, 10, 240, 39, 49, 74]) { return []; }
+    let idx: u64 = fs.fs_find_entry(name);
+    let id: [byte; up_to 1024] = field(idx, lock.Span { start: 340, size: 22 });
+    let capability_name: [byte; up_to 1024] = field(idx, lock.Span { start: 90, size: 28 });
+    if !doc.same_projection(key, id) && !doc.same_projection(key, capability_name) { return []; }
+    let heading: [byte; up_to 1024] = join(join(id, [32, 32]), capability_name);
+    let title: [byte; up_to 1024] = join(join(heading, [10]), field(idx, lock.Span { start: 2138, size: 57 }));
+    let notes: [byte; up_to 1024] = join(join(title, [10]), field(idx, lock.Span { start: 670, size: 87 }));
+    // Source  MNCS-Commons a496d1d pressures/records/MNCS-LANG-4219A56741DB.json
+    return join(notes, [
+        10, 83, 111, 117, 114, 99, 101, 32, 32, 77, 78, 67, 83, 45, 67, 111, 109, 109, 111, 110,
+        115, 32, 97, 52, 57, 54, 100, 49, 100, 32, 112, 114, 101, 115, 115, 117, 114, 101, 115, 47,
+        114, 101, 99, 111, 114, 100, 115, 47, 77, 78, 67, 83, 45, 76, 65, 78, 71, 45, 52, 50,
+        49, 57, 65, 53, 54, 55, 52, 49, 68, 66, 46, 106, 115, 111, 110, 10
+    ]);
+}
+
+// Evidence and correction bytes are checked together. The filesystem
+// grant is trusted storage, not a signing authority.
+fn file_hash(idx: u64) -> (result: [byte; 32])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let size: u64 = fs_entry_size_at(idx);
+    let constants: [u32; 64] = sha.standard_round_constants();
+    iterate i up_to 512 carrying state: sha.DigestState = sha.init() {
+        next state = doc.hash_chunk_step(idx, i * 64, size, state, constants);
+    }
+    return sha.finalize(state, constants);
+}
+
+fn evidence_seal() -> (result: [byte; up_to 64])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    // before.json
+    let a: u64 = fs.fs_find_entry([98, 101, 102, 111, 114, 101, 46, 106, 115, 111, 110]);
+    // after.json
+    let b: u64 = fs.fs_find_entry([97, 102, 116, 101, 114, 46, 106, 115, 111, 110]);
+    // correction.json
+    let c: u64 = fs.fs_find_entry([99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 46, 106, 115, 111, 110]);
+    if a >= 1024 || b >= 1024 || c >= 1024 { return []; }
+    if fs_entry_kind_at(a) != 0 || fs_entry_kind_at(b) != 0 || fs_entry_kind_at(c) != 0 { return []; }
+    if fs_entry_size_at(a) > 32768 || fs_entry_size_at(b) > 32768 || fs_entry_size_at(c) > 1024 { return []; }
+    let first: [byte; 32] = file_hash(a);
+    let second: [byte; 32] = file_hash(b);
+    let record_hash: [byte; 32] = doc.fs_sha256_file(c);
+    let zero: [byte; 96] = [0; 96];
+    let x: [byte; 96] = copy_span(zero, 0, first, 0, 32);
+    let y: [byte; 96] = copy_span(x, 32, second, 0, 32);
+    let z: [byte; 96] = copy_span(y, 64, record_hash, 0, 32);
+    let bytes: [byte; up_to 1024] = z[0..96];
+    let seal: [byte; 32] = sha.digest_standard(bytes);
+    return seal[0..32];
+}
+
+fn handoff() -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if !committed() { return []; }
+    // correction.commit
+    let marker: [byte; up_to 64] = [99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 46, 99, 111, 109, 109, 105, 116];
+    let idx: u64 = fs.fs_find_entry(marker);
+    if idx >= 1024 { return current(); }
+    if fs_entry_size_at(idx) != 32 { return []; }
+    let saved: [byte; up_to 64] = fs.fs_read_regular_64(marker);
+    if !fs.bytes_eq_64(saved, evidence_seal()) { return []; }
+    // correction.json
+    return doc.fs_read_file_1024([99, 111, 114, 114, 101, 99, 116, 105, 111, 110, 46, 106, 115, 111, 110]);
+}
