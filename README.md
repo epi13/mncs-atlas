@@ -1,5 +1,7 @@
 # MNCS Atlas
 
+> **Gen-10 native modules** — The native MNCS journal, dashboard and orchestrator live in `src/atlas/`, with tests in `tests/native/`. Atlas still uses Python for verification, generation and journal maintenance, and JavaScript for the published site. The [bootstrap measurements](docs/native-bootstrap.md) describe the native prototype at `ddf7ac2`.
+
 [![MNCS checks](docs/mncs-badge.svg)](docs/mncs-badge.json)
 
 **A family-level guide to the Machine-Native Complexity Standard (MNCS) project ecosystem.**

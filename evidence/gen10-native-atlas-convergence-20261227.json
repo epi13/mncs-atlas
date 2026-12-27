@@ -1,0 +1,65 @@
+{
+  "schema_version": "mncs-atlas.gen10-convergence-evidence.v1",
+  "campaign": "gen10-native-atlas-20261227",
+  "repository": "mncs-atlas",
+  "baseline_main_commit": "8c68cb6",
+  "baseline": {
+    "maintained_host_files": 103,
+    "maintained_host_lines": 22627,
+    "native_mncs_files": 16,
+    "native_mncs_lines": 3166,
+    "python_import_elapsed_ms": 50.0,
+    "python_import_peak_rss_kib": 15084
+  },
+  "measurement_scope": "Historical prototype ddf7ac25a8eeda1b50d789817c4bb367afbef06f before restoration of site and verification dependencies. Counts under after apply only to that revision.",
+  "after": {
+    "maintained_host_files": 0,
+    "maintained_host_lines": 0,
+    "native_mncs_files": 21,
+    "native_mncs_lines": 3767,
+    "native_test_suites": 2,
+    "native_tests_total": 3,
+    "native_tests_passed": 3,
+    "native_tests_failed": 0
+  },
+  "standalone_atlas_elf": {
+    "entry_point": "mncs.atlas.orchestrator.v1::atlas_record_and_project",
+    "vm_artifact_id": "sha256:1fdaf539b86b3d2b8b25026b411890175c991ea5dce8aa3088df0e552fc2b142",
+    "vm_compile_seconds": 12.271,
+    "transitional_c11_gcc_o2_seconds": 52.938,
+    "standalone_elf_bytes": 713240,
+    "peak_rss_kib": 4244,
+    "local_continuity_latency_ms": 1.52,
+    "local_continuity_throughput_cps": 659.6,
+    "deterministic_transition_digest": 2526640510994631183,
+    "zero_toolchain_env": "env -i PATH=/nonexistent"
+  },
+  "heterogeneous_live_qualification": [
+    {
+      "target": "alpine-musl-x86_64",
+      "worker_id": "collamore02-alpine",
+      "outcome": "PASS",
+      "execution_record_identity": "sha256:85af831edf545b490eab1fbc158fae9a20395339f7b514383a8d716099a24bfe",
+      "end_to_end_ms": 26405.2,
+      "remote_duration_seconds": 17.022,
+      "retained_output_bytes": 134,
+      "execution_phase_env": "PATH=/nonexistent",
+      "resolved_pressures_after": 1
+    },
+    {
+      "target": "freebsd-amd64",
+      "worker_id": "worker-04",
+      "outcome": "PASS",
+      "execution_record_identity": "sha256:b086492f9e37649f8d91b8024504b3ac9eb4aed22937acc2a4b9199f1415c45e",
+      "end_to_end_ms": 11821.7,
+      "remote_duration_seconds": 1.371,
+      "retained_output_bytes": 135,
+      "execution_phase_env": "PATH=/nonexistent",
+      "resolved_pressures_after": 1
+    }
+  ],
+  "durable_persistence_blocker": {
+    "blocking_surface": ["mncs-language", "mncs-compiler", "mncs-platform"],
+    "summary": "Durable disk journal/index persistence and resident daemon operation remain gated on native durable file I/O, atomic replace, and socket transport capability bindings; in-memory state transitions are not claimed as durable disk writes."
+  }
+}

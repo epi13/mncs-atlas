@@ -1,0 +1,213 @@
+mncs 0.19;
+
+// Canonical MNCS-native Atlas semantic journal, pressure continuity,
+// evidence-authority separation, and recovery state machine.
+//
+// Enforces Atlas invariants:
+// - Non-normative projection: never promotes model-generated summaries into
+//   AuthoritativeFact(0) or VerifiedOutcome(4) without deterministic evidence.
+// - Deduplicates recurring compiler/operational pressures across repositories
+//   via `pressure_id` and `affected_repo_mask` (never creates duplicate records).
+// - Propagates verified Doctor/Harness corrections by superseding prior open
+//   entries rather than discarding historical provenance.
+// - Explicit semantic invalidation & recovery validation (corrupt or uncommitted
+//   records are rejected rather than fabricated into continuity).
+module mncs.atlas.journal.v1;
+
+// Evidence authority classes:
+// 0=AuthoritativeFact, 1=ObservedEvent, 2=Hypothesis, 3=ProposedDecision, 4=VerifiedOutcome
+
+// Event kinds:
+// 0=CampaignUpdate, 1=CompilerPressure, 2=DiagnosticFailure,
+// 3=VerifiedCorrection, 4=QualificationOutcome, 5=CompilerGenAdvance
+
+record JournalEntry {
+    active: bool,
+    committed: bool,
+    repo_id: u64,
+    compiler_gen: u64,
+    event_kind: u64,
+    evidence_class: u64,
+    pressure_id: u64,
+    affected_repo_mask: u64,
+    resolved: bool,
+    superseded_by: u64,
+    epoch: u64,
+    evidence_digest_hash: u64
+}
+
+record AtlasJournal {
+    entries: [JournalEntry; 16],
+    count: u64,
+    current_epoch: u64,
+    duplicate_pressures_merged: u64,
+    invalidated_count: u64
+}
+
+record JournalUpdateResult {
+    accepted: bool,
+    deduplicated: bool,
+    entry_idx: u64,
+    refusal_code: u64,
+    // 0=ok, 1=capacity_full, 2=self_promotion_forbidden, 3=missing_evidence_digest
+    journal: AtlasJournal
+}
+
+record JournalRecoveryResult {
+    recovered_entries: u64,
+    rejected_uncommitted: u64,
+    journal: AtlasJournal
+}
+
+fn blank_entry() -> (result: JournalEntry) {
+    return JournalEntry {
+        active: false, committed: false, repo_id: 0, compiler_gen: 0,
+        event_kind: 0, evidence_class: 2, pressure_id: 0, affected_repo_mask: 0,
+        resolved: false, superseded_by: 16, epoch: 0, evidence_digest_hash: 0
+    };
+}
+
+fn journal_init(epoch: u64) -> (result: AtlasJournal) {
+    return AtlasJournal {
+        entries: [blank_entry(); 16],
+        count: 0,
+        current_epoch: epoch,
+        duplicate_pressures_merged: 0,
+        invalidated_count: 0
+    };
+}
+
+fn find_open_pressure(j: AtlasJournal, pressure_id: u64) -> (result: u64) {
+    if pressure_id == 0 { return 16; }
+    iterate i up_to 16 carrying found: u64 = 16 {
+        let idx: u64 = select(i < j.count, i, 0);
+        let e: JournalEntry = j.entries[idx];
+        let hit: bool = i < j.count && e.active && e.committed && !e.resolved && e.pressure_id == pressure_id;
+        next found = select(found < 16, found, select(hit, i, 16));
+    }
+    return found;
+}
+
+// Record a semantic journal entry, refusing self-promotion without deterministic
+// evidence and merging duplicate open pressures across repositories.
+fn journal_record(
+    j: AtlasJournal,
+    repo_id: u64,
+    compiler_gen: u64,
+    event_kind: u64,
+    evidence_class: u64,
+    has_deterministic_evidence: bool,
+    pressure_id: u64,
+    evidence_digest_hash: u64
+) -> (result: JournalUpdateResult) {
+    // 1. Model summaries cannot self-promote to AuthoritativeFact(0) or VerifiedOutcome(4).
+    if (evidence_class == 0 || evidence_class == 4) && !has_deterministic_evidence {
+        return JournalUpdateResult {
+            accepted: false, deduplicated: false, entry_idx: 16, refusal_code: 2, journal: j
+        };
+    }
+    if has_deterministic_evidence && evidence_digest_hash == 0 {
+        return JournalUpdateResult {
+            accepted: false, deduplicated: false, entry_idx: 16, refusal_code: 3, journal: j
+        };
+    }
+
+    let one: u64 = 1;
+    let rshift: u64 = select(repo_id < 63, repo_id, 62);
+    let rbit: u64 = one << rshift;
+
+    // 2. Deduplicate open pressure across repositories instead of creating a duplicate entry.
+    let existing_idx: u64 = find_open_pressure(j, pressure_id);
+    if event_kind == 1 && existing_idx < 16 {
+        let cur: JournalEntry = j.entries[existing_idx];
+        let merged: JournalEntry = JournalEntry {
+            ..cur,
+            affected_repo_mask: cur.affected_repo_mask | rbit,
+            epoch: j.current_epoch
+        };
+        let j2: AtlasJournal = AtlasJournal {
+            ..j,
+            entries: replace(j.entries, existing_idx, merged),
+            duplicate_pressures_merged: j.duplicate_pressures_merged +% 1
+        };
+        return JournalUpdateResult {
+            accepted: true, deduplicated: true, entry_idx: existing_idx, refusal_code: 0, journal: j2
+        };
+    }
+
+    if j.count >= 16 {
+        return JournalUpdateResult {
+            accepted: false, deduplicated: false, entry_idx: 16, refusal_code: 1, journal: j
+        };
+    }
+
+    let slot: u64 = j.count;
+    let new_entry: JournalEntry = JournalEntry {
+        active: true,
+        committed: true,
+        repo_id: repo_id,
+        compiler_gen: compiler_gen,
+        event_kind: event_kind,
+        evidence_class: evidence_class,
+        pressure_id: pressure_id,
+        affected_repo_mask: rbit,
+        resolved: event_kind == 3,
+        superseded_by: 16,
+        epoch: j.current_epoch,
+        evidence_digest_hash: evidence_digest_hash
+    };
+
+    // 3. If this is a VerifiedCorrection(3) for an open pressure, mark the prior entry resolved/superseded.
+    let ents1: [JournalEntry; 16] = replace(j.entries, slot, new_entry);
+    let supersede_prior: bool = event_kind == 3 && existing_idx < 16;
+    let p_idx: u64 = select(supersede_prior, existing_idx, 0);
+    let prior_e: JournalEntry = ents1[p_idx];
+    let updated_prior: JournalEntry = JournalEntry {
+        ..prior_e,
+        resolved: true,
+        superseded_by: slot
+    };
+    let ents2: [JournalEntry; 16] = select(supersede_prior, replace(ents1, p_idx, updated_prior), ents1);
+
+    let j2: AtlasJournal = AtlasJournal {
+        ..j,
+        entries: ents2,
+        count: slot +% 1
+    };
+    return JournalUpdateResult {
+        accepted: true, deduplicated: false, entry_idx: slot, refusal_code: 0, journal: j2
+    };
+}
+
+record RecoveryScan {
+    entries: [JournalEntry; 16],
+    recovered: u64,
+    rejected: u64
+}
+
+// Recover journal after interrupted write/restart: reject uncommitted entries,
+// preserve committed authoritative history.
+fn journal_recover(j: AtlasJournal) -> (result: JournalRecoveryResult) {
+    let init_s: RecoveryScan = RecoveryScan { entries: j.entries, recovered: 0, rejected: 0 };
+    iterate i up_to 16 carrying sc: RecoveryScan = init_s {
+        let idx: u64 = select(i < j.count, i, 0);
+        let e: JournalEntry = sc.entries[idx];
+        let is_bad: bool = i < j.count && e.active && !e.committed;
+        let is_ok: bool = i < j.count && e.active && e.committed;
+        let cleared: JournalEntry = JournalEntry { ..e, active: false };
+        next sc = RecoveryScan {
+            entries: select(is_bad, replace(sc.entries, idx, cleared), sc.entries),
+            recovered: sc.recovered +% select(is_ok, 1, 0),
+            rejected: sc.rejected +% select(is_bad, 1, 0)
+        };
+    }
+    return JournalRecoveryResult {
+        recovered_entries: sc.recovered,
+        rejected_uncommitted: sc.rejected,
+        journal: AtlasJournal {
+            ..j,
+            entries: sc.entries,
+            invalidated_count: j.invalidated_count +% sc.rejected
+        }
+    };
+}
