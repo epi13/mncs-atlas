@@ -1,0 +1,285 @@
+mncs 0.19;
+module mncs.atlas.operations.v1;
+
+use mncs.atlas.journal.v1 as journal;
+use mncs.atlas.archive.v1 as archive;
+use mncs.platform.fs_durable.v1 as fs;
+use mncs.doc.live_engine.v1 as doc;
+use mncs.doc.live_io.v1 as io;
+use mncs.std.sha256.v1 as sha;
+
+// Projection of an operator submission. Preserve the entire JSON document
+// in storage, including extension fields and the full evidence digest.
+// Only journal_record constructs the committed state.
+record Submission {
+    id: [byte; up_to 128],
+    repository: [byte; up_to 128],
+    campaign: [byte; up_to 128],
+    subject: [byte; up_to 256],
+    source: [byte; up_to 128],
+    evidence_file: [byte; up_to 64],
+    evidence_sha256: [byte; up_to 64],
+    repo_id: u64,
+    compiler_gen: u64,
+    event_kind: u64,
+    evidence_class: u64,
+    pressure_id: u64,
+    epoch: u64,
+    previous: [byte; up_to 64]
+}
+
+fn key(id: [byte; up_to 1024]) -> (result: [byte; up_to 64]) {
+    let h: [byte; 64] = doc.digest_to_hex64(sha.digest_standard(id));
+    return h[0..64];
+}
+
+fn slot(n: u64) -> (result: [byte; up_to 64]) {
+    let label: [byte; 8] = [97, 116, 108, 97, 115, 46, 48, 48];
+    let a: [byte; 8] = replace(label, 6, (48 + n / 10) as byte);
+    let b: [byte; 8] = replace(a, 7, (48 + n % 10) as byte);
+    return b[0..8];
+}
+
+fn marker(n: u64) -> (result: [byte; up_to 64])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let i: u64 = fs.fs_find_entry(slot(n));
+    if !doc.valid_source(i) { return []; }
+    if fs_entry_size_at(i) != 64 { return []; }
+    return fs_read_bytes_at(i, 0, 64);
+}
+
+// The slot stores the 32-byte ID hash followed by the 32-byte document
+// hash. A visible content file without its slot is never committed.
+fn binding(id: [byte; up_to 1024], raw: [byte; up_to 1024]) -> (result: [byte; up_to 64]) {
+    let a: [byte; 32] = sha.digest_standard(id);
+    let b: [byte; 32] = sha.digest_standard(raw);
+    let empty: [byte; 64] = [0; 64];
+    let first: [byte; 64] = copy_span(empty, 0, a, 0, 32);
+    let pair: [byte; 64] = copy_span(first, 32, b, 0, 32);
+    return pair[0..64];
+}
+
+fn object_name(pair: [byte; up_to 64]) -> (result: [byte; up_to 64]) {
+    let empty: [byte; 32] = [0; 32];
+    let digest: [byte; 32] = copy_span(empty, 0, pair, 0, 32);
+    let hex: [byte; 64] = doc.digest_to_hex64(digest);
+    return hex[0..64];
+}
+
+fn read_slot(n: u64) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if n >= 16 { return []; }
+    let pair: [byte; up_to 64] = marker(n);
+    if pair.len != 64 { return []; }
+    let raw: [byte; up_to 1024] = doc.fs_read_file_1024(object_name(pair));
+    let actual: [byte; 32] = sha.digest_standard(raw);
+    if !fs.bytes_eq_64(pair[32..64], actual[0..32]) { return []; }
+    return raw;
+}
+
+fn get(id: [byte; up_to 1024]) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if id.len == 0 || !archive.committed() { return []; }
+    let raw: [byte; up_to 1024] = doc.fs_read_file_1024(key(id));
+    if raw.len == 0 { return []; }
+    let expected: [byte; up_to 64] = binding(id, raw);
+    iterate i up_to 16 carrying found: bool = false {
+        let current: [byte; up_to 64] = marker(i);
+        if current.len != 64 { return []; }
+        if fs.bytes_eq_64(expected, current) { return raw; }
+        next found = found;
+    }
+    return [];
+}
+
+fn accepts(s: Submission) -> (result: bool) {
+    if s.id.len == 0 || s.repository.len == 0 || s.campaign.len == 0 || s.subject.len == 0 || s.source.len == 0 { return false; }
+    if s.evidence_file.len == 0 || s.evidence_sha256.len != 64 { return false; }
+    if s.repo_id >= 63 || s.compiler_gen != 10 || s.epoch == 0 || s.epoch > 16 { return false; }
+    if s.evidence_class < 1 || s.evidence_class > 3 || s.event_kind > 5 || s.event_kind == 3 { return false; }
+    if s.event_kind == 1 && s.pressure_id == 0 { return false; }
+    return true;
+}
+
+fn evidence(s: Submission) -> (result: u64)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let i: u64 = fs.fs_find_entry(s.evidence_file);
+    if i >= 1024 { return 0; }
+    if fs_entry_kind_at(i) != 0 || fs_entry_size_at(i) == 0 || fs_entry_size_at(i) > 32768 { return 0; }
+    let digest: [byte; 32] = archive.file_hash(i);
+    let hex: [byte; 64] = doc.digest_to_hex64(digest);
+    if !fs.bytes_eq_64(hex[0..64], s.evidence_sha256) { return 0; }
+    iterate j up_to 8 carrying acc: u64 = 0 {
+        next acc = (acc << 8) | (digest[j] as u64);
+    }
+    return acc;
+}
+
+// Explicit writer capability and a single coordinated writer per store.
+// The expected epoch and previous SHA protect against stale submissions.
+// Publication stops on a gap, invalid prior bytes, or an existing identity.
+fn submit() -> (result: u64)
+    capability atlas_input
+    capability fs_root
+    effect structured_read authorized_by atlas_input
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    let file: [byte; up_to 64] = [115, 117, 98, 109, 105, 115, 115, 105, 111, 110, 46, 106, 115, 111, 110];
+    // mncs.atlas.operation/1
+    let schema: [byte; up_to 64] = [109, 110, 99, 115, 46, 97, 116, 108, 97, 115, 46, 111, 112, 101, 114, 97, 116, 105, 111, 110, 47, 49];
+    let raw: [byte; up_to 1024] = doc.fs_read_file_1024(file);
+    if raw.len == 0 || !archive.committed() { return 1; }
+    let s: Submission = structured_read(file, schema);
+    if !accepts(s) { return 2; }
+    let name: [byte; up_to 64] = key(s.id);
+    if fs.fs_find_entry(name) < 1024 { return 3; }
+    let pos: u64 = s.epoch - 1;
+    let history: Replay = replay();
+    if !history.valid || history.epochs != pos || !fs.bytes_eq_64(s.previous, history.previous) { return 4; }
+    let old: journal.AtlasJournal = history.journal_state;
+    let current: journal.AtlasJournal = journal.AtlasJournal { ..old, current_epoch: s.epoch };
+    let hash: u64 = evidence(s);
+    if hash == 0 { return 5; }
+    let update: journal.JournalUpdateResult = journal.journal_record(
+        current, s.repo_id, s.compiler_gen, s.event_kind,
+        s.evidence_class, true, s.pressure_id, hash);
+    if !update.accepted { return 6; }
+    if !doc.same_projection(raw, doc.fs_read_file_1024(file)) { return 4; }
+    let written: io.DurableOpReceipt = doc.fs_durable_write_1024(name, [111, 112, 101, 114, 97, 116, 105, 111, 110, 46, 112, 101, 110, 100, 105, 110, 103], raw);
+    if written.status != 0 || !written.verified_readback { return 7; }
+    let commit: fs.DurableOpReceipt = fs.fs_durable_create(slot(pos), binding(s.id, raw));
+    if commit.status != 0 || !commit.verified_readback || commit.sync_barriers == 0 { return 8; }
+    if !doc.same_projection(read_slot(pos), raw) { return 8; }
+    return 0;
+}
+
+record Replay {
+    valid: bool,
+    epochs: u64,
+    journal_state: journal.AtlasJournal,
+    previous: [byte; up_to 64]
+}
+
+fn invalid() -> (result: Replay) {
+    return Replay { valid: false, epochs: 0, journal_state: journal.journal_init(0), previous: [] };
+}
+
+fn replay() -> (result: Replay)
+    capability atlas_input
+    capability fs_root
+    effect structured_read authorized_by atlas_input
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if !archive.committed() { return invalid(); }
+    // mncs.atlas.operation/1
+    let schema: [byte; up_to 64] = [109, 110, 99, 115, 46, 97, 116, 108, 97, 115, 46, 111, 112, 101, 114, 97, 116, 105, 111, 110, 47, 49];
+    let initial: Replay = Replay { valid: true, epochs: 0, journal_state: journal.journal_init(0), previous: [103, 101, 110, 101, 115, 105, 115] };
+    iterate i up_to 16 carrying state: Replay = initial {
+        let found: bool = fs.fs_find_entry(slot(i)) < 1024;
+        if found && state.epochs != i { return invalid(); }
+        next state = replay_one(state, i, found, schema);
+    }
+    return state;
+}
+
+fn replay_one(state: Replay, i: u64, found: bool, schema: [byte; up_to 64]) -> (result: Replay)
+    capability atlas_input
+    capability fs_root
+    effect structured_read authorized_by atlas_input
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if !state.valid || !found { return state; }
+    let raw: [byte; up_to 1024] = read_slot(i);
+    if raw.len == 0 { return invalid(); }
+    let pair: [byte; up_to 64] = marker(i);
+    let path: [byte; up_to 64] = object_name(pair);
+    let s: Submission = structured_read(path, schema);
+    if !accepts(s) || s.epoch != i + 1 || !fs.bytes_eq_64(key(s.id), path)
+        || !fs.bytes_eq_64(s.previous, state.previous) { return invalid(); }
+    let hash: u64 = evidence(s);
+    if hash == 0 { return invalid(); }
+    let old: journal.AtlasJournal = state.journal_state;
+    let current: journal.AtlasJournal = journal.AtlasJournal { ..old, current_epoch: s.epoch };
+    let saved: journal.JournalUpdateResult = journal.journal_record(current, s.repo_id,
+        s.compiler_gen, s.event_kind, s.evidence_class, true, s.pressure_id, hash);
+    if !saved.accepted { return invalid(); }
+    return Replay { valid: true, epochs: s.epoch, journal_state: saved.journal, previous: key(raw) };
+}
+
+record Recovery {
+    valid: bool,
+    epochs: u64,
+    result_state: journal.JournalRecoveryResult
+}
+
+fn recover() -> (result: Recovery)
+    capability atlas_input
+    capability fs_root
+    effect structured_read authorized_by atlas_input
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let r: Replay = replay();
+    return Recovery { valid: r.valid, epochs: r.epochs, result_state: journal.journal_recover(r.journal_state) };
+}
+
+// The exact-ID path reads only the selected document and commit slots.
+// Scoped history queries validate the complete bounded epoch chain first.
+record Scope {
+    repository: [byte; up_to 128],
+    campaign: [byte; up_to 128],
+    pressure_id: u64,
+    evidence_sha256: [byte; up_to 64]
+}
+
+fn matches(s: Submission, q: Scope) -> (result: bool) {
+    if !doc.same_projection(s.repository, q.repository) { return false; }
+    if q.campaign.len > 0 && !doc.same_projection(s.campaign, q.campaign) { return false; }
+    if q.pressure_id > 0 && s.pressure_id != q.pressure_id { return false; }
+    if q.evidence_sha256.len > 0 && !fs.bytes_eq_64(s.evidence_sha256, q.evidence_sha256) { return false; }
+    return true;
+}
+
+fn context() -> (result: [byte; up_to 1024])
+    capability atlas_input
+    capability fs_root
+    effect structured_read authorized_by atlas_input
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let state: Replay = replay();
+    if !state.valid || state.epochs == 0 { return []; }
+    // query.json, mncs.atlas.query/1
+    let path: [byte; up_to 64] = [113,117,101,114,121,46,106,115,111,110];
+    let schema: [byte; up_to 64] = [109,110,99,115,46,97,116,108,97,115,46,113,117,101,114,121,47,49];
+    let q: Scope = structured_read(path, schema);
+    if q.repository.len == 0 { return []; }
+    let op_schema: [byte; up_to 64] = [109,110,99,115,46,97,116,108,97,115,46,111,112,101,114,97,116,105,111,110,47,49];
+    iterate i up_to 16 carrying scanned: u64 = 0 {
+        if i >= state.epochs { return []; }
+        let pos: u64 = state.epochs - i - 1;
+        let pair: [byte; up_to 64] = marker(pos);
+        if pair.len != 64 { return []; }
+        let file: [byte; up_to 64] = object_name(pair);
+        let s: Submission = structured_read(file, op_schema);
+        if matches(s, q) { return read_slot(pos); }
+        next scanned = scanned + 1;
+    }
+    return [];
+}

@@ -260,6 +260,30 @@ jobs:
           atlas enter > "$root/packet"
           atlas dashboard
           cmp "$root/packet" "$root/store/atlas.md"
+          # The native Test receipt is the referenced evidence, not a verdict flag.
+          cp "$RUNNER_TEMP/journal" "$root/store/suite.json"
+          jq -n --arg digest "$(sha256sum "$root/store/suite.json" | cut -d' ' -f1)" \
+            '{schema_version:"mncs.atlas.operation/1",id:"atlas:journal:test-run",
+              repository:"epi13/mncs-atlas",campaign:"gen10-atlas-continuity",
+              subject:"Journal dashboard suite executed",source:"tests/native/journal_dashboard_tests.mncs",
+              evidence_file:"suite.json",evidence_sha256:$digest,repo_id:1,compiler_gen:10,
+              event_kind:4,evidence_class:1,pressure_id:97102,epoch:1,previous:"genesis"}' > "$root/store/submission.json"
+          base=$PWD
+          operation() (
+            cd "$root/store"
+            "$base/producer/target/debug/mncs" call "$base/src/atlas/operations.mncs" \
+              --module mncs.atlas.operations.v1 --function "$1" --args-json '[]' \
+              --library "$base/src" --library "$root/lib" --library "$base/deps/doc/native" \
+              --library "$base/deps/stdlib/library" --library "$base/suites/native" \
+              --grant-structured atlas_input --grant-fs "fs_root=$PWD" --step-budget 80000000
+          )
+          operation submit | jq -e '.call.returned[0].integer.value==0'
+          operation submit | jq -e '.call.returned[0].integer.value==3'
+          atlas get atlas:journal:test-run > "$root/lookup"
+          cmp "$root/lookup" "$root/store/submission.json"
+          operation recover | jq -e '.call.returned[0].record.fields | any(.[0]=="valid" and .[1].boolean.value==true) and any(.[0]=="epochs" and .[1].integer.value==1)'
+          truncate -s 32 "$root/store/atlas.00"
+          operation recover | jq -e '.call.returned[0].record.fields | any(.[0]=="valid" and .[1].boolean.value==false)'
           truncate -s 72 "$root/store/archive-je-17ba8957e1a2.json"
           if atlas validate; then exit 1; else test "$?" = 2; fi
       - name: Test maintenance policies in MNCS

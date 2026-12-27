@@ -159,3 +159,67 @@ FreeBSD compiled the same selected SSA once as a small portable C11 test.
 | raspberry-pi | d2dff8746174e7549fe979f9bcc2ac092a327d0087c9ad54f8f3c7d034dd838b |
 | collamore02-alpine | 722006ed02c1191cf2763653147bd242d2e800d4d207879e4a77cf2228f49ba9 |
 | worker-04 | 437e9977fd4224d5388cbf4edc5efc6b63e286a0e21794ce6d715989c499c598 |
+
+## Append and recover operational knowledge
+
+Use the same isolated store. Ordinary submissions only admit observed
+events (1), hypotheses (2) and proposed decisions (3). Verified corrections
+must use a separate evidence-qualified adapter. The operation payload is
+immutable and independent of the public signed history. A proposal cannot
+close a pressure. The source and repository fields are submitter provenance,
+not proof of project authority.
+
+After producing before.json as above, run the following from Atlas.
+
+```bash
+operation() (
+  cd "$root/store" || exit 1
+  mncs-gen10 call "$base/src/atlas/operations.mncs" --library "$base/src" \
+    "${libs[@]}" --module mncs.atlas.operations.v1 --function "$1" \
+    --args-json '[]' --grant-structured atlas_input --grant-fs "fs_root=$PWD" \
+    --step-budget 80000000 --no-cache
+)
+jq -n --arg digest "$(sha256sum "$root/store/before.json" | cut -d' ' -f1)" \
+  '{schema_version:"mncs.atlas.operation/1",id:"atlas:97102:diagnostic",
+    repository:"epi13/mncs-atlas",campaign:"gen10-atlas-continuity",
+    subject:"An unverified hypothesis resolved a pressure in journal_record",
+    source:"tests/native/journal_dashboard_tests.mncs#hypothesis_cannot_close_pressure",
+    evidence_file:"before.json",evidence_sha256:$digest,repo_id:1,compiler_gen:10,
+    event_kind:2,evidence_class:1,pressure_id:97102,epoch:1,previous:"genesis"}' \
+  > "$root/store/submission.json"
+operation submit | jq -e '.call.returned[0].integer.value==0'
+atlas get atlas:97102:diagnostic
+operation recover | jq '.call.returned[0].record.fields'
+jq -n '{schema_version:"mncs.atlas.query/1",repository:"epi13/mncs-atlas",
+        campaign:"gen10-atlas-continuity",pressure_id:97102,evidence_sha256:""}' \
+  > "$root/store/query.json"
+operation context | jq -r '.call.returned[0].sequence.values|map(.byte.value)|implode'
+```
+
+Save the SHA-256 of the exact accepted submission bytes before preparing
+the next one. Increment epoch and put the lowercase hex digest in previous.
+Each store accepts up to 16 operations, each up to 1,024 bytes, with
+evidence up to 32,768 bytes. The exact lookup locates an object by ID
+hash and checks a matching commit slot. It returns historical bytes.
+Recovery and scoped context additionally replay the chain against current
+evidence. The query requires a repository. Empty campaign, zero pressure
+and empty evidence digest leave those filters open. The newest match wins.
+
+Submission codes are 0 accepted, 1 missing input or archive, 2 invalid
+classification or fields, 3 occupied identity, 4 stale or broken history,
+5 evidence mismatch, 6 journal refusal, 7 object write failure and 8 commit
+failure. A failed structured read can terminate a call without a code.
+Preserve orphaned objects for inspection. A slot binds both the ID and
+object SHA-256. An object without its slot is invisible. Never infer the
+trustworthiness of unrecognized extension fields from successful storage.
+
+Two inputs of 594 and 636 bytes plus two 64-byte markers used 1,358 bytes
+excluding evidence. The second publication took 2.67 s and replay took
+2.60 s with cached compilation. A proposed follow-up and its diagnostic
+were both recoverable. An evidence filter selected the older diagnostic.
+Duplicate, stale, unverifiable and authority-escalating submissions failed.
+A truncated slot invalidated replay. With two processes racing on identical
+input, one committed and one returned 5. Replay found one valid epoch.
+This does not establish safe general concurrent writes. The qualification
+directory accumulated 367 MiB of disposable compiler caches across many
+different builds. Use --no-cache for one-off calls on constrained stores.

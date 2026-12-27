@@ -3,6 +3,7 @@ module mncs.atlas.cli.v1;
 use mncs.std.application.v1 as app;
 use mncs.atlas.archive.v1 as archive;
 use mncs.atlas.index.v1 as idx;
+use mncs.atlas.operations.v1 as ops;
 use mncs.atlas.archive_lock.v1 as lock;
 use mncs.doc.live_engine.v1 as doc;
 use mncs.doc.live_io.v1 as io;
@@ -20,6 +21,12 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
     effect fs_write authorized_by fs_root
 {
     if ctx.argv_count == 2 {
+        // get
+        if doc.same_projection(ctx.argv[0], [103,101,116]) {
+            let raw: [byte; up_to 1024] = ops.get(ctx.argv[1]);
+            if raw.len > 0 { return app.success(raw); }
+            return failure();
+        }
         // find
         if doc.same_projection(ctx.argv[0], [102, 105, 110, 100]) {
             let match_packet: [byte; up_to 1024] = idx.find(ctx.argv[1]);
