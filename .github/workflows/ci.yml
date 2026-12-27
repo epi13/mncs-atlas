@@ -165,6 +165,18 @@ jobs:
           cd "$RUNNER_TEMP/invalid"
           verify_registry > "$RUNNER_TEMP/rejected"
           test "$(cat "$RUNNER_TEMP/rejected")" = 0
+      - name: Check direct and capability-linked Atlas decision references
+        run: |
+          set -euo pipefail
+          producer/target/debug/mncs call src/atlas/decisions.mncs --library src \
+            --module mncs.atlas.decisions.v1 --function local_context --args-json '[]' \
+            --grant-structured atlas_input --step-budget 20000000 > "$RUNNER_TEMP/decisions"
+          jq -e '
+            .call.returned[0].record.fields |
+            any(.[0]=="known" and .[1].boolean.value==true) and
+            ([.[] | select(.[0]=="references") | .[1].sequence.values[].record.fields[] |
+              select(.[0]=="id") | .[1].sequence.values | map(.byte.value) | implode] |
+              contains(["ATLAS-ADR-0001","STORE-ARCH-0001"]))' "$RUNNER_TEMP/decisions"
       - name: Exercise native journal recovery and dashboard projection
         run: |
           producer/target/debug/mncs test tests/native/journal_dashboard_tests.mncs --library src --library suites/native > "$RUNNER_TEMP/journal"
@@ -193,7 +205,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: epi13/mncs-environment
-          ref: f94c2f6c8c9971345baea08f5a7aaf8992899270
+          ref: 6b7836bf981f4925de9ab727d36d1b461eaef568
           path: deps/environment
           sparse-checkout: src
           persist-credentials: false
@@ -218,6 +230,74 @@ jobs:
             --library deps/vm/src --library deps/doctor/src --library deps/debug/src \
             --library deps/environment/src --step-budget 10000000 > "$RUNNER_TEMP/continuity"
           jq -e '.verdict=="PASS" and .summary.passed>=2 and .summary.passed==.selection.available_test_count' "$RUNNER_TEMP/continuity"
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-platform
+          ref: 88eb5e0a4eff993bc3155d1f0c5c8b3521c85a91
+          path: deps/platform
+          sparse-checkout: src/platform
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: epi13/mncs-doc
+          ref: 4258b9c18ea2e6ab67786754e9aecb9857ea816c
+          path: deps/doc
+          sparse-checkout: native
+          persist-credentials: false
+      - name: Migrate and recover canonical event bytes in independent processes
+        run: |
+          set -euo pipefail
+          root=$(mktemp -d)
+          mkdir -p "$root/lib/mncs/environment" "$root/lib/mncs/platform" "$root/store"
+          cp deps/environment/src/env/live_ops.mncs "$root/lib/mncs/environment/"
+          cp deps/platform/src/platform/{process_live,fs_durable}.mncs "$root/lib/mncs/platform/"
+          cp site/journal-events/{HEAD,je-*.json} .mncs/project.json "$root/store/"
+          atlas() {
+            producer/target/debug/mncs run-app apps/atlas.json --library "$root/lib" \
+              --library deps/doc/native --library deps/stdlib/library --library suites/native \
+              --step-budget 80000000 --grant-fs "fs_root=$root/store" -- "$@"
+          }
+          atlas migrate
+          atlas validate
+          for source in site/journal-events/je-*.json; do
+            cmp "$source" "$root/store/archive-${source##*/}"
+          done
+          atlas find je-127088fa21f1 > "$root/genesis"
+          grep -Fq legacy_unattested "$root/genesis"
+          mv "$root/store/atlas.idx" "$root/original"
+          atlas find je-127088fa21f1 > "$root/fallback"
+          cmp "$root/genesis" "$root/fallback"
+          atlas reindex
+          cmp "$root/store/atlas.idx" "$root/original"
+          atlas enter > "$root/packet"
+          atlas dashboard
+          cmp "$root/packet" "$root/store/atlas.md"
+          # The native Test receipt is the referenced evidence, not a verdict flag.
+          cp "$RUNNER_TEMP/journal" "$root/store/suite.json"
+          jq -n --arg digest "$(sha256sum "$root/store/suite.json" | cut -d' ' -f1)" \
+            '{schema_version:"mncs.atlas.operation/1",id:"atlas:journal:test-run",
+              repository:"epi13/mncs-atlas",campaign:"gen10-atlas-continuity",
+              subject:"Journal dashboard suite executed",source:"tests/native/journal_dashboard_tests.mncs",
+              evidence_file:"suite.json",evidence_sha256:$digest,repo_id:1,compiler_gen:10,
+              event_kind:4,evidence_class:1,pressure_id:97102,epoch:1,previous:"genesis"}' > "$root/store/submission.json"
+          base=$PWD
+          operation() (
+            cd "$root/store"
+            "$base/producer/target/debug/mncs" call "$base/src/atlas/operations.mncs" \
+              --module mncs.atlas.operations.v1 --function "$1" --args-json '[]' \
+              --library "$base/src" --library "$root/lib" --library "$base/deps/doc/native" \
+              --library "$base/deps/stdlib/library" --library "$base/suites/native" \
+              --grant-structured atlas_input --grant-fs "fs_root=$PWD" --step-budget 80000000
+          )
+          operation submit | jq -e '.call.returned[0].integer.value==0'
+          operation submit | jq -e '.call.returned[0].integer.value==3'
+          atlas get atlas:journal:test-run > "$root/lookup"
+          cmp "$root/lookup" "$root/store/submission.json"
+          operation recover | jq -e '.call.returned[0].record.fields | any(.[0]=="valid" and .[1].boolean.value==true) and any(.[0]=="epochs" and .[1].integer.value==1)'
+          truncate -s 32 "$root/store/atlas.00"
+          operation recover | jq -e '.call.returned[0].record.fields | any(.[0]=="valid" and .[1].boolean.value==false)'
+          truncate -s 72 "$root/store/archive-je-17ba8957e1a2.json"
+          if atlas validate; then exit 1; else test "$?" = 2; fi
       - name: Test maintenance policies in MNCS
         run: >-
           producer/target/debug/mncs test tests/native/maintenance_tests.mncs

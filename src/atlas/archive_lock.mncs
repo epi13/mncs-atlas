@@ -1,0 +1,74 @@
+mncs 0.19;
+// Immutable Git snapshot lock. Offsets point into the original signed bytes.
+// Each offset is valid only after checking the complete file digest.
+module mncs.atlas.archive_lock.v1;
+
+record Span { start: u64, size: u64 }
+record Binding {
+    source: [byte; up_to 64], target: [byte; up_to 64], digest: [byte; 32],
+    id: Span, project: Span, campaign: Span, subject: Span, trust: Span,
+    evidence: Span, outcome: Span, predecessor: Span, identity: Span
+}
+
+// je-127088fa21f1.json
+fn event0() -> (result: Binding) {
+    return Binding {
+        source: [106, 101, 45, 49, 50, 55, 48, 56, 56, 102, 97, 50, 49, 102, 49, 46, 106, 115, 111, 110],
+        target: [97, 114, 99, 104, 105, 118, 101, 45, 106, 101, 45, 49, 50, 55, 48, 56, 56, 102, 97, 50, 49, 102, 49, 46, 106, 115, 111, 110],
+        digest: [255, 148, 82, 204, 154, 22, 253, 27, 215, 240, 132, 248, 15, 134, 175, 216, 237, 132, 219, 160, 128, 31, 48, 58, 72, 163, 56, 96, 99, 190, 63, 126],
+        id: Span { start: 221, size: 15 },
+        project: Span { start: 1673, size: 16 },
+        campaign: Span { start: 1539, size: 33 },
+        subject: Span { start: 2040, size: 64 },
+        trust: Span { start: 2158, size: 17 },
+        evidence: Span { start: 497, size: 61 },
+        outcome: Span { start: 1855, size: 48 },
+        predecessor: Span { start: 1603, size: 7 },
+        identity: Span { start: 132, size: 71 }
+    };
+}
+
+// je-3ee557192aee.json
+fn event1() -> (result: Binding) {
+    return Binding {
+        source: [106, 101, 45, 51, 101, 101, 53, 53, 55, 49, 57, 50, 97, 101, 101, 46, 106, 115, 111, 110],
+        target: [97, 114, 99, 104, 105, 118, 101, 45, 106, 101, 45, 51, 101, 101, 53, 53, 55, 49, 57, 50, 97, 101, 101, 46, 106, 115, 111, 110],
+        digest: [176, 118, 230, 92, 211, 31, 152, 39, 80, 64, 157, 234, 21, 190, 18, 198, 137, 53, 180, 210, 114, 128, 4, 192, 8, 122, 57, 111, 40, 13, 98, 212],
+        id: Span { start: 224, size: 15 },
+        project: Span { start: 3051, size: 19 },
+        campaign: Span { start: 2846, size: 33 },
+        subject: Span { start: 3456, size: 36 },
+        trust: Span { start: 3546, size: 14 },
+        evidence: Span { start: 365, size: 54 },
+        outcome: Span { start: 3277, size: 42 },
+        predecessor: Span { start: 2910, size: 71 },
+        identity: Span { start: 135, size: 71 }
+    };
+}
+
+// je-17ba8957e1a2.json
+fn event2() -> (result: Binding) {
+    return Binding {
+        source: [106, 101, 45, 49, 55, 98, 97, 56, 57, 53, 55, 101, 49, 97, 50, 46, 106, 115, 111, 110],
+        target: [97, 114, 99, 104, 105, 118, 101, 45, 106, 101, 45, 49, 55, 98, 97, 56, 57, 53, 55, 101, 49, 97, 50, 46, 106, 115, 111, 110],
+        digest: [85, 182, 92, 118, 186, 254, 139, 25, 107, 237, 86, 125, 153, 147, 102, 178, 81, 104, 99, 172, 129, 241, 229, 17, 81, 122, 37, 112, 163, 242, 110, 197],
+        id: Span { start: 286, size: 15 },
+        project: Span { start: 2669, size: 16 },
+        campaign: Span { start: 2474, size: 33 },
+        subject: Span { start: 3078, size: 52 },
+        trust: Span { start: 3184, size: 14 },
+        evidence: Span { start: 432, size: 51 },
+        outcome: Span { start: 2892, size: 49 },
+        predecessor: Span { start: 2538, size: 71 },
+        identity: Span { start: 197, size: 71 }
+    };
+}
+
+fn head_hash() -> (result: [byte; 32]) {
+    return [225, 26, 117, 232, 22, 58, 103, 49, 184, 36, 117, 224, 251, 11, 155, 164, 219, 18, 251, 200, 47, 40, 149, 106, 1, 107, 199, 246, 205, 114, 93, 87];
+}
+
+// Digest of the reviewed snapshot postings, not the postings themselves.
+fn index_digest() -> (result: [byte; 32]) {
+    return [188, 183, 51, 206, 149, 62, 149, 3, 66, 197, 47, 112, 35, 116, 140, 45, 207, 146, 190, 135, 35, 15, 148, 42, 79, 37, 13, 61, 85, 143, 118, 201];
+}

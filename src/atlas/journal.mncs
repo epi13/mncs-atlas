@@ -100,6 +100,12 @@ fn journal_record(
     pressure_id: u64,
     evidence_digest_hash: u64
 ) -> (result: JournalUpdateResult) {
+    // A correction changes prior knowledge. Only a verified outcome may close an identified pressure.
+    if event_kind == 3 && (evidence_class != 4 || pressure_id == 0) {
+        return JournalUpdateResult {
+            accepted: false, deduplicated: false, entry_idx: 16, refusal_code: 2, journal: j
+        };
+    }
     // 1. Model summaries cannot self-promote to AuthoritativeFact(0) or VerifiedOutcome(4).
     if (evidence_class == 0 || evidence_class == 4) && !has_deterministic_evidence {
         return JournalUpdateResult {

@@ -1,0 +1,81 @@
+mncs 0.19;
+module mncs.atlas.index.v1;
+
+use mncs.atlas.archive.v1 as archive;
+use mncs.atlas.archive_lock.v1 as lock;
+use mncs.std.sha256.v1 as sha;
+use mncs.doc.live_engine.v1 as doc;
+use mncs.platform.fs_durable.v1 as fs;
+
+// A posting byte is a candidate set, never a verdict. Recheck the
+// original field and the whole event before returning any candidate.
+fn name() -> (result: [byte; up_to 64]) {
+    // atlas.idx
+    return [97,116,108,97,115,46,105,100,120];
+}
+
+fn bucket(key: [byte; up_to 1024]) -> (result: u64) {
+    let digest: [byte; 32] = sha.digest_standard(key);
+    return (digest[0] as u64) & 63;
+}
+
+fn add(table: [byte; 64], key: [byte; up_to 1024], mask: u64) -> (result: [byte; 64]) {
+    let pos: u64 = bucket(key);
+    return replace(table, pos, ((table[pos] as u64) | mask) as byte);
+}
+
+fn index_event(table: [byte; 64], row: lock.Binding, mask: u64) -> (result: [byte; 64])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    let idx: u64 = fs.fs_find_entry(row.target);
+    let a: [byte; 64] = add(table, archive.field(idx, row.id), mask);
+    let b: [byte; 64] = add(a, archive.field(idx, row.project), mask);
+    let c: [byte; 64] = add(b, archive.field(idx, row.campaign), mask);
+    let d: [byte; 64] = add(c, archive.field(idx, row.evidence), mask);
+    return add(d, archive.field(idx, row.identity), mask);
+}
+
+fn rebuild() -> (result: bool)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    if !archive.committed() { return false; }
+    let one: u64 = 1;
+    let rows: [lock.Binding; 3] = [lock.event0(), lock.event1(), lock.event2()];
+    iterate i up_to 3 carrying table: [byte; 64] = [0; 64] {
+        let row: lock.Binding = rows[i];
+        if !archive.verified(row.target, row.digest) { return false; }
+        next table = index_event(table, row, one << i);
+    }
+    let data: [byte; up_to 64] = table[0..64];
+    if !doc.bytes32_eq(sha.digest_standard(data), lock.index_digest()) { return false; }
+    // atlas.idx.tmp
+    let write: fs.DurableOpReceipt = fs.fs_durable_replace(name(), [97,116,108,97,115,46,105,100,120,46,116,109,112], data, 0, false);
+    return write.status == 0 && write.verified_readback;
+}
+
+fn find(key: [byte; up_to 1024]) -> (result: [byte; up_to 1024])
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+{
+    if key.len == 0 { return []; }
+    if !archive.verified(name(), lock.index_digest()) { return archive.find(key); }
+    let table: [byte; up_to 64] = fs.fs_read_regular_64(name());
+    if table.len != 64 { return []; }
+    let mask: u64 = table[bucket(key)] as u64;
+    if (mask & 4) != 0 {
+        let a: [byte; up_to 1024] = archive.lookup(lock.event2(), key);
+        if a.len > 0 { return a; }
+    }
+    if (mask & 2) != 0 {
+        let b: [byte; up_to 1024] = archive.lookup(lock.event1(), key);
+        if b.len > 0 { return b; }
+    }
+    if (mask & 1) != 0 { return archive.lookup(lock.event0(), key); }
+    return [];
+}

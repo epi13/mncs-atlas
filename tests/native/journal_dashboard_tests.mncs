@@ -47,3 +47,10 @@ test journal_dedup_authority_recovery_and_dashboard() -> (result: TestResult) {
 
     return from_assertion(equals_bool(true, ok, 97101));
 }
+
+test hypothesis_cannot_close_pressure() -> (result: TestResult) {
+    let open: aj.JournalUpdateResult = aj.journal_record(aj.journal_init(1), 1, 10, 1, 1, true, 700, 111);
+    let claim: aj.JournalUpdateResult = aj.journal_record(open.journal, 1, 10, 3, 2, false, 700, 0);
+    let unchanged: bool = !claim.accepted && !claim.journal.entries[0].resolved && claim.journal.count == 1;
+    return from_assertion(equals_bool(true, unchanged, 97102));
+}

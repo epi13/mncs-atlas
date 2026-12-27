@@ -6,6 +6,8 @@ Atlas publishes a [family registry](site/registry.html), [dashboard](site/dashbo
 
 ## Native checks
 
+See [native journal recovery and handoff](docs/NATIVE_ARCHIVE.md) for isolated archive import, evidence lookup and correction replay.
+
 Use the MNCS 0.19 bootstrap CLI and an adjacent checkout of mncs-test. The [CI workflow](.github/workflows/ci.yml) pins the producer and library revisions and documents the cross-project integration test.
 
 ```bash

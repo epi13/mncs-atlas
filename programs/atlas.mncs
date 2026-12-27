@@ -1,0 +1,84 @@
+mncs 0.19;
+module mncs.atlas.cli.v1;
+use mncs.std.application.v1 as app;
+use mncs.atlas.archive.v1 as archive;
+use mncs.atlas.index.v1 as idx;
+use mncs.atlas.operations.v1 as ops;
+use mncs.atlas.archive_lock.v1 as lock;
+use mncs.doc.live_engine.v1 as doc;
+use mncs.doc.live_io.v1 as io;
+use mncs.environment.live_ops.v1 as env;
+
+fn failure() -> (result: app.ApplicationExit) {
+    // Atlas operation refused
+    return app.ApplicationExit { stdout: [], stderr: [65, 116, 108, 97, 115, 32, 111, 112, 101, 114, 97, 116, 105, 111, 110, 32, 114, 101, 102, 117, 115, 101, 100, 10], exit_code: 2 };
+}
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
+    capability fs_root
+    effect fs_list authorized_by fs_root
+    effect fs_read authorized_by fs_root
+    effect fs_write authorized_by fs_root
+{
+    if ctx.argv_count == 2 {
+        // get
+        if doc.same_projection(ctx.argv[0], [103,101,116]) {
+            let raw: [byte; up_to 1024] = ops.get(ctx.argv[1]);
+            if raw.len > 0 { return app.success(raw); }
+            return failure();
+        }
+        // find
+        if doc.same_projection(ctx.argv[0], [102, 105, 110, 100]) {
+            let match_packet: [byte; up_to 1024] = idx.find(ctx.argv[1]);
+            if match_packet.len > 0 { return app.success(match_packet); }
+        }
+        // pressure
+        if doc.same_projection(ctx.argv[0], [112, 114, 101, 115, 115, 117, 114, 101]) {
+            let external: [byte; up_to 1024] = archive.pressure(ctx.argv[1]);
+            if external.len > 0 { return app.success(external); }
+        }
+        return failure();
+    }
+    if ctx.argv_count != 1 { return failure(); }
+    let cmd: [byte; up_to 1024] = ctx.argv[0];
+    // migrate
+    if doc.same_projection(cmd, [109, 105, 103, 114, 97, 116, 101]) {
+        // Committed
+        if archive.migrate() {
+            if idx.rebuild() { return app.success([67, 111, 109, 109, 105, 116, 116, 101, 100, 10]); }
+            // The committed archive remains readable. Rebuild the index separately.
+            return app.ApplicationExit { stdout: [], stderr: [67, 111, 109, 109, 105, 116, 116, 101, 100, 44, 32, 114, 117, 110, 32, 114, 101, 105, 110, 100, 101, 120, 10], exit_code: 3 };
+        }
+        return failure();
+    }
+    // reindex
+    if doc.same_projection(cmd, [114,101,105,110,100,101,120]) {
+        if idx.rebuild() { return app.success([73,110,100,101,120,101,100,10]); }
+        return failure();
+    }
+    // validate
+    if doc.same_projection(cmd, [118, 97, 108, 105, 100, 97, 116, 101]) {
+        if archive.capsule(lock.event0()).len == 0 { return failure(); }
+        if archive.capsule(lock.event1()).len == 0 { return failure(); }
+        if archive.capsule(lock.event2()).len == 0 { return failure(); }
+        // Verified
+        return app.success([86, 101, 114, 105, 102, 105, 101, 100, 10]);
+    }
+    let packet: [byte; up_to 1024] = archive.handoff();
+    if packet.len == 0 { return failure(); }
+    // context
+    if doc.same_projection(cmd, [99, 111, 110, 116, 101, 120, 116]) { return app.success(packet); }
+    // dashboard
+    if doc.same_projection(cmd, [100, 97, 115, 104, 98, 111, 97, 114, 100]) {
+        // atlas.md
+        // atlas.md.tmp
+        let out: io.DurableOpReceipt = doc.fs_durable_write_1024([97, 116, 108, 97, 115, 46, 109, 100], [97, 116, 108, 97, 115, 46, 109, 100, 46, 116, 109, 112], packet);
+        if out.status == 0 && out.verified_readback { return app.success(packet); }
+    }
+    // enter
+    if doc.same_projection(cmd, [101, 110, 116, 101, 114]) {
+        let entry: env.LiveEntryReceipt = env.env_live_enter(true, true);
+        if entry.admitted && entry.session_persisted { return app.success(packet); }
+    }
+    return failure();
+}
