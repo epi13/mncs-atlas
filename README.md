@@ -1,6 +1,6 @@
 # MNCS Atlas
 
-> **Gen-10 Native Convergence**: `mncs-atlas` is implemented in pure MNCS (`src/atlas/*.mncs`, `tests/native/*.mncs`, `mncs/*.mncs`, and `mncs/mncs_atlas/*.mncs`) with zero maintained host-language source files. See [`docs/native-bootstrap.md`](docs/native-bootstrap.md) and [`evidence/gen10-native-atlas-convergence-20261227.json`](evidence/gen10-native-atlas-convergence-20261227.json).
+> **Gen-10 native modules** — The native MNCS journal, dashboard and orchestrator live in `src/atlas/`, with tests in `tests/native/`. Atlas still uses Python for verification, generation and journal maintenance, and JavaScript for the published site. The [bootstrap measurements](docs/native-bootstrap.md) describe the native prototype at `ddf7ac2`.
 
 [![MNCS checks](docs/mncs-badge.svg)](docs/mncs-badge.json)
 

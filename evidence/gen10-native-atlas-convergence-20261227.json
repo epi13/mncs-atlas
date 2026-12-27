@@ -11,6 +11,7 @@
     "python_import_elapsed_ms": 50.0,
     "python_import_peak_rss_kib": 15084
   },
+  "measurement_scope": "Historical prototype ddf7ac25a8eeda1b50d789817c4bb367afbef06f before restoration of site and verification dependencies. Counts under after apply only to that revision.",
   "after": {
     "maintained_host_files": 0,
     "maintained_host_lines": 0,
