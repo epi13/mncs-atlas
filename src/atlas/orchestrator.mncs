@@ -77,6 +77,11 @@ fn atlas_record_and_project(
         image, callable_hash, arg0, arg1, false
     );
 
+    return project_diagnosis(compiler_gen, epoch, repo_a, repo_b, pressure_id, doc);
+}
+
+fn project_diagnosis(compiler_gen: u64, epoch: u64, repo_a: u64, repo_b: u64,
+    pressure_id: u64, doc: doc_orch.DoctorWorkflowOutcome) -> (result: AtlasContinuityOutcome) {
     // 2. Repo A discovers pressure; Repo B hits same pressure -> deduplicated (no duplicate record).
     let j0: aj.AtlasJournal = aj.journal_init(epoch);
     let u1: aj.JournalUpdateResult = aj.journal_record(j0, repo_a, compiler_gen, 1, 1, true, pressure_id, 101);

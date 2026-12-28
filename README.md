@@ -8,11 +8,11 @@ Atlas publishes a [family registry](site/registry.html), [dashboard](site/dashbo
 
 See [native journal recovery and handoff](docs/NATIVE_ARCHIVE.md) for isolated archive import, evidence lookup and correction replay.
 
-Use the MNCS 0.19 bootstrap CLI and an adjacent checkout of mncs-test. The [CI workflow](.github/workflows/ci.yml) pins the producer and library revisions and documents the cross-project integration test.
+Use mncs-gen10 on PATH and sibling checkouts pinned in the native workflow. On Windows prefix commands with `mncs-gen10.exe run-launcher`. The [CI workflow](.github/workflows/ci.yml) pins the producer and library revisions and documents the cross-project integration test.
 
 ```bash
-mncs call src/atlas/registry.mncs --module mncs.atlas.registry.v1 --function validate --args-json '[]' --grant-structured atlas_input --step-budget 10000000 --no-cache
-mncs test tests/native/journal_dashboard_tests.mncs --library src --library ../mncs-test/native
+bin/mncs-atlas registry --grant-structured atlas_input --step-budget 10000000 --no-cache
+bin/mncs-atlas journal-dashboard-tests --step-budget 128000000 --format json
 ```
 
 The registry validator returns the number of projects matched across the catalog and publication. Zero means validation failed. A structured read error also fails verification. Atlas CI checks duplicate rejection, native recovery, cross-project continuity, the admission and scene corpora, the projection plan and four locked WASM binaries. The family badge covers snapshot structure and mirror checks only.

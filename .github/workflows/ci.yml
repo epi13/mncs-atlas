@@ -2,11 +2,13 @@ name: Atlas CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "native/phase1-atlas-*"]
   workflow_call:
 permissions:
   contents: read
 jobs:
+  native-launchers:
+    uses: ./.github/workflows/native.yml
   site-integrity:
     runs-on: ubuntu-latest
     steps:
@@ -183,27 +185,6 @@ jobs:
           jq -e '.verdict=="PASS" and .summary.passed>0 and .summary.passed==.selection.available_test_count' "$RUNNER_TEMP/journal"
       - uses: actions/checkout@v4
         with:
-          repository: epi13/mncs-vm
-          ref: 0fd248adf89c1f1724cd372b4bab0ae21092affd
-          path: deps/vm
-          sparse-checkout: src
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: epi13/mncs-doctor
-          ref: 404449ded68218426763e0d10896a7c50e78460b
-          path: deps/doctor
-          sparse-checkout: src
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
-          repository: epi13/mncs-debug
-          ref: 2a12110e4b676b65911bde4a6250f643e9c63780
-          path: deps/debug
-          sparse-checkout: src
-          persist-credentials: false
-      - uses: actions/checkout@v4
-        with:
           repository: epi13/mncs-environment
           ref: 6b7836bf981f4925de9ab727d36d1b461eaef568
           path: deps/environment
@@ -216,20 +197,6 @@ jobs:
           path: deps/stdlib
           sparse-checkout: library
           persist-credentials: false
-      - name: Exercise continuity across Doctor, Debug, VM and Environment
-        run: |
-          set -euo pipefail
-          # The 0.19 bootstrap resolver maps the module namespace to a directory.
-          cp -r deps/environment/src/env deps/environment/src/environment
-          # Give the same 128 false values an explicit expected type before replace.
-          # This affects only the temporary VM source checkout.
-          grep -Fq 'replace([false; 128], dag.root, true)' deps/vm/src/vm/dag.mncs
-          sed -i 's/let init_ref: \[bool; 128\] = replace(\[false; 128\],/let empty_refs: [bool; 128] = [false; 128];\n    let init_ref: [bool; 128] = replace(empty_refs,/' deps/vm/src/vm/dag.mncs
-          producer/target/debug/mncs test tests/native/orchestrator_continuity_tests.mncs \
-            --library src --library suites/native --library deps/stdlib/library \
-            --library deps/vm/src --library deps/doctor/src --library deps/debug/src \
-            --library deps/environment/src --step-budget 10000000 > "$RUNNER_TEMP/continuity"
-          jq -e '.verdict=="PASS" and .summary.passed>=2 and .summary.passed==.selection.available_test_count' "$RUNNER_TEMP/continuity"
       - uses: actions/checkout@v4
         with:
           repository: epi13/mncs-platform

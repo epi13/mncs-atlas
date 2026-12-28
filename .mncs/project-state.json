@@ -2,7 +2,12 @@
   "schema_version": "mncs.project-intent/1",
   "purpose": "mncs-atlas owns non-normative family orientation: the project catalog, the compiled family registry, and the dashboard projection over published family snapshots. Commons owns canonical architecture facts; Atlas never confers authority.",
   "entry": [
-    "mncs call src/atlas/registry.mncs --module mncs.atlas.registry.v1 --function validate --args-json [] --grant-structured atlas_input --step-budget 10000000 --no-cache",
-    "mncs test tests/native/journal_dashboard_tests.mncs --library src --library ../mncs-test/native"
+    "bin/mncs-atlas registry --grant-structured atlas_input --step-budget 10000000 --no-cache",
+    "bin/mncs-atlas journal-dashboard-tests --step-budget 128000000 --format json",
+    "bin/mncs-atlas maintenance-tests --step-budget 128000000 --format json",
+    "bin/mncs-atlas orchestrator-continuity-tests --step-budget 128000000 --format json",
+    "bin/mncs-atlas git-tests --step-budget 128000000 --format json",
+    "bin/mncs-atlas join-tests --step-budget 128000000 --format json",
+    "bin/mncs-atlas view-tests --step-budget 128000000 --format json"
   ]
 }

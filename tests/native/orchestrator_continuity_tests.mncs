@@ -4,6 +4,8 @@ module mncs.atlas.tests.orchestrator_continuity;
 
 use mncs.test.assertions;
 use mncs.test.suite;
+use mncs.doctor.projection_health.v1 as proj;
+use mncs.doctor.orchestrator.v1 as doctor;
 use mncs.vm.dag.v1 as dag;
 use mncs.vm.session.v1 as vm_sess;
 use mncs.atlas.orchestrator.v1 as ao;
@@ -93,9 +95,32 @@ test atlas_cli_command_parsing() -> (result: TestResult) {
 test integrated_atlas_doctor_debug_continuity() -> (result: TestResult) {
     let img: [byte; 160] = build_alpine_page_budget_image();
     let fits_h: u64 = vm_sess.fnv1a_bytes([102, 105, 116, 115]);
-    let out: ao.AtlasContinuityOutcome = ao.atlas_record_and_project(
+    let pending: ao.AtlasContinuityOutcome = ao.atlas_record_and_project(
         10, 5, 1, 2, 700, img[0..160], fits_h, 128, 256
     );
+    return from_assertion(equals_bool(true,
+        !pending.doctor_repair_verified && pending.pressure_deduplicated
+        && pending.open_pressures_after == 1 && pending.resolved_pressures_after == 0
+        && pending.verified_corrections_after == 0 && pending.capsule_verified_corrections == 0
+        && pending.debug_transition_digest == 2526640510994631183, 97203));
+}
+
+test observed_projection_closes_pressure() -> (result: TestResult) {
+    let img: [byte; 160] = build_alpine_page_budget_image();
+    let fits_h: u64 = vm_sess.fnv1a_bytes([102, 105, 116, 115]);
+    let before: proj.ProjectionState = proj.ProjectionState {
+        projection_present: true, structure_provider_bound: false,
+        source_epoch: 5, projection_epoch: 4, source_digest_hash: 999,
+        projected_digest_hash: 888, docs_in_sync: false
+    };
+    let evidence: proj.ProjectionEvidence = proj.ProjectionEvidence {
+        applied: true, observed: true, after: proj.ProjectionState {
+            ..before, structure_provider_bound: true, projection_epoch: 5,
+            projected_digest_hash: 999, docs_in_sync: true }
+    };
+    let verified: doctor.DoctorWorkflowOutcome = doctor.evaluate_projection_evidence(
+        true, true, before, evidence, img[0..160], fits_h, 128, 256, false);
+    let out: ao.AtlasContinuityOutcome = ao.project_diagnosis(10, 5, 1, 2, 700, verified);
     return from_assertion(equals_bool(
         true,
         out.doctor_repair_verified && out.pressure_deduplicated
