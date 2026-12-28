@@ -12,3 +12,5 @@ venv/
 
 .mncs/cache/
 apps/.mncs/cache/
+/.worktrees/
+/target/

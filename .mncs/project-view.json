@@ -77,13 +77,18 @@
     }
   ],
   "entry": [
-    "mncs call src/atlas/registry.mncs --module mncs.atlas.registry.v1 --function validate --args-json [] --grant-structured atlas_input --step-budget 10000000 --no-cache",
-    "mncs test tests/native/journal_dashboard_tests.mncs --library src --library ../mncs-test/native"
+    "bin/mncs-atlas registry --grant-structured atlas_input --step-budget 10000000 --no-cache",
+    "bin/mncs-atlas journal-dashboard-tests --step-budget 128000000 --format json",
+    "bin/mncs-atlas maintenance-tests --step-budget 128000000 --format json",
+    "bin/mncs-atlas orchestrator-continuity-tests --step-budget 128000000 --format json",
+    "bin/mncs-atlas git-tests --step-budget 128000000 --format json",
+    "bin/mncs-atlas join-tests --step-budget 128000000 --format json",
+    "bin/mncs-atlas view-tests --step-budget 128000000 --format json"
   ],
   "purpose": "mncs-atlas owns non-normative family orientation: the project catalog, the compiled family registry, and the dashboard projection over published family snapshots. Commons owns canonical architecture facts; Atlas never confers authority.",
   "repository": "mncs-atlas",
   "schema_version": "mncs.project-view/1",
-  "source_identity": "sha256:21bbeaaff5095cc3014e52585765a7dfe52a9a71f237bb9b122a9462db541240",
+  "source_identity": "sha256:a447cd50c9fe427217aebe71703eef44a176437fe12baf620c44c56ec913dce8",
   "structure": {
     "layout": "mncs.repository-layout/1",
     "surfaces": [

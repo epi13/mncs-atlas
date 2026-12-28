@@ -1,7 +1,7 @@
 {
   "schema_version": "mncs-family.repository-manifest/v0alpha1",
   "repository": "mncs-atlas",
-  "revision": 9,
+  "revision": 10,
   "manifest_location": "in-repository",
   "authority": {
     "note": "Atlas owns non-normative family orientation and ownership indexing only; Commons owns canonical architecture/convergence facts, and Atlas does not create normative conformance, pressure status, or sibling-project authority."
@@ -127,32 +127,26 @@
     ],
     "tests": [
       {
-        "test": "registry-validation",
+        "test": "registry",
         "covers": [
           "family-registry"
         ],
         "obligation": "self",
         "command": {
           "argv": [
-            "mncs",
-            "call",
-            "src/atlas/registry.mncs",
-            "--module",
-            "mncs.atlas.registry.v1",
-            "--function",
-            "validate",
-            "--args-json",
-            "[]",
+            "bin/mncs-atlas",
+            "registry",
             "--grant-structured",
             "atlas_input",
             "--step-budget",
             "10000000",
             "--no-cache"
-          ]
+          ],
+          "timeout_seconds": 900
         }
       },
       {
-        "test": "journal-dashboard",
+        "test": "journal-dashboard-tests",
         "covers": [
           "context-capsule",
           "family-dashboard"
@@ -160,14 +154,106 @@
         "obligation": "self",
         "command": {
           "argv": [
-            "mncs",
-            "test",
-            "tests/native/journal_dashboard_tests.mncs",
-            "--library",
-            "src",
-            "--library",
-            "../mncs-test/native"
-          ]
+            "bin/mncs-atlas",
+            "journal-dashboard-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 900
+        }
+      },
+      {
+        "test": "maintenance-tests",
+        "covers": [
+          "context-capsule",
+          "family-dashboard"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-atlas",
+            "maintenance-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 900
+        }
+      },
+      {
+        "test": "orchestrator-continuity-tests",
+        "covers": [
+          "context-capsule",
+          "family-dashboard"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-atlas",
+            "orchestrator-continuity-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 900
+        }
+      },
+      {
+        "test": "git-tests",
+        "covers": [
+          "family-dashboard"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-atlas",
+            "git-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 900
+        }
+      },
+      {
+        "test": "join-tests",
+        "covers": [
+          "family-dashboard"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-atlas",
+            "join-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 900
+        }
+      },
+      {
+        "test": "view-tests",
+        "covers": [
+          "family-dashboard"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-atlas",
+            "view-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 900
         }
       }
     ]
