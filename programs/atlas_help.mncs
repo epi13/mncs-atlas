@@ -1,0 +1,11 @@
+mncs 0.19;
+
+module mncs.atlas.help_cli.v1;
+
+use mncs.std.application.v1 as app;
+use mncs.atlas.orient.v1 as orient;
+
+fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit) {
+    let _argc: u64 = ctx.argv_count;
+    return app.success(orient.help_text());
+}

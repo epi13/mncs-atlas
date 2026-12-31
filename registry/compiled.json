@@ -2432,6 +2432,99 @@
           "unittest"
         ]
       }
+    },
+    {
+      "id": "mncs-alpine",
+      "name": "MNCS Alpine",
+      "repository": "local://mncs-alpine",
+      "role": "non-git-local-operating-environment",
+      "category": "runtime",
+      "lifecycle": "experimental",
+      "authority_class": "local-project-composition",
+      "responsibility": "Local non-Git Alpine Linux operating-environment composition for MNCS (mncs.local-project:mncs-alpine): native OS modules, rolling boot, virtual/physical qualification, and recovery.",
+      "non_goals": [
+        "Git publication",
+        "normative specification authority",
+        "replacing sibling repository ownership"
+      ],
+      "language_profile": "0.19",
+      "language_profile_status": "declared",
+      "dependencies": [
+        "mncs-platform",
+        "mncs-doctor",
+        "mncs-automation",
+        "mncs-forge",
+        "mncs-environment",
+        "mncs-language",
+        "mncs-stdlib",
+        "mncs-compiler",
+        "mncs-vm",
+        "mncs-test"
+      ],
+      "checkout_names": [
+        "mncs-alpine"
+      ],
+      "aliases": [
+        "mncs.local-project:mncs-alpine"
+      ],
+      "manifest": {
+        "schema_version": "mncs-family.repository-manifest/v0alpha1",
+        "revision": 25,
+        "location": "local",
+        "origin": "local-project:mncs-alpine/.mncs/project.json",
+        "sha256": "local-non-git",
+        "provides": [],
+        "consumes": [
+          {
+            "contract": "mncs-platform.machine-observation",
+            "envelope": {
+              "op": "exact",
+              "version": "1"
+            },
+            "required": true,
+            "evidence_refs": []
+          },
+          {
+            "contract": "mncs-platform.machine-identity-value",
+            "envelope": {
+              "op": "exact",
+              "version": "1"
+            },
+            "required": true,
+            "evidence_refs": []
+          },
+          {
+            "contract": "mncs-platform.clock-observation",
+            "envelope": {
+              "op": "exact",
+              "version": "1"
+            },
+            "required": true,
+            "evidence_refs": []
+          },
+          {
+            "contract": "mncs-doctor.projection-health",
+            "envelope": {
+              "op": "exact",
+              "version": "1"
+            },
+            "required": true,
+            "evidence_refs": []
+          },
+          {
+            "contract": "mncs-automation.automation-reconciliation",
+            "envelope": {
+              "op": "exact",
+              "version": "1"
+            },
+            "required": true,
+            "evidence_refs": []
+          }
+        ],
+        "tests": [
+          "bin/mncs-alpine"
+        ]
+      }
     }
   ],
   "capabilities": [
@@ -7093,7 +7186,7 @@
     }
   ],
   "source_digests": {
-    "project_catalog": "e9ac7f942eb0fa8e6672d5a92550d5a69758bfbe559b35390b89a6f5cc1e03e8",
+    "project_catalog": "e39f0942003e090ae88954d6da0ba0c9e429049a6bc02bb7de29972e8f5530e7",
     "capability_claims": "ca8e0cadc52f5da27fac4e0b9e1125b73086faf5cb9b40b54dd2a41781023208",
     "decisions": "88673827c414ec295b6c3092b65ff508fe9715d79c988dafa6b7f4cb911579f7",
     "manifest_snapshot": "ec42275fde609f7800f83b9821703e61e4f80197e3ae1b901c7617b929906e7d",
@@ -7117,6 +7210,6 @@
       "ravel": "efcd23c8822c26cb65d0a090ff87c84d67f7cfd50a40347c61e24eb73d7f5ebe"
     }
   },
-  "registry_hash": "69398dcc0db2d52229ffa08a604a557137d2da2a292523fcbb2a7433be639f73",
-  "registry_revision": "69398dcc0db2d522"
+  "registry_hash": "c1c27939e1f5d62c2c6500020ce5405208c0d1eb4199abcf4ff45fca36f937aa",
+  "registry_revision": "c1c27939e1f5d62c"
 }

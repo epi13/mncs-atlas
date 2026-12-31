@@ -5,6 +5,82 @@
   "step_budget": 2000000,
   "inspect_arguments": 1,
   "routes": {
+    "help": {
+      "program": "@self",
+      "skip": 0,
+      "default_paths": {
+        "MNCS_NATIVE_APPLICATION_CACHE_DIR": {
+          "relative": "../../.mncs/cache"
+        }
+      },
+      "prefix": [
+        "run-app",
+        {
+          "relative": "../apps/help.json"
+        },
+        "--step-budget",
+        "10000000",
+        "--library",
+        {
+          "relative": "../src"
+        },
+        "--library",
+        {
+          "relative": "../../mncs-stdlib/library"
+        },
+        "--"
+      ]
+    },
+    "orient": {
+      "program": "@self",
+      "skip": 0,
+      "default_paths": {
+        "MNCS_NATIVE_APPLICATION_CACHE_DIR": {
+          "relative": "../../.mncs/cache"
+        }
+      },
+      "prefix": [
+        "run-app",
+        {
+          "relative": "../apps/orient.json"
+        },
+        "--grant-structured",
+        "atlas_input",
+        "--step-budget",
+        "100000000",
+        "--library",
+        {
+          "relative": "../src"
+        },
+        "--library",
+        {
+          "relative": "../../mncs-stdlib/library"
+        },
+        "--"
+      ]
+    },
+    "orientation-tests": {
+      "program": "@self",
+      "skip": 1,
+      "prefix": [
+        "test",
+        {
+          "relative": "../tests/native/orientation_tests.mncs"
+        },
+        "--library",
+        {
+          "relative": "../src"
+        },
+        "--library",
+        {
+          "relative": "../../mncs-stdlib/library"
+        },
+        "--library",
+        {
+          "relative": "../../mncs-test/native"
+        }
+      ]
+    },
     "registry": {
       "program": "@self",
       "skip": 1,

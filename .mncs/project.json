@@ -255,6 +255,25 @@
           ],
           "timeout_seconds": 900
         }
+      },
+      {
+        "test": "orientation-tests",
+        "covers": [
+          "family-registry",
+          "context-capsule"
+        ],
+        "obligation": "self",
+        "command": {
+          "argv": [
+            "bin/mncs-atlas",
+            "orientation-tests",
+            "--step-budget",
+            "128000000",
+            "--format",
+            "json"
+          ],
+          "timeout_seconds": 900
+        }
       }
     ]
   },

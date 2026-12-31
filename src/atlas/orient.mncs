@@ -1,0 +1,571 @@
+mncs 0.19;
+
+// Pure MNCS native ecosystem orientation and semantic navigation over the
+// compiled Atlas family registry (`site/registry.json`).
+//
+// Orientation only: non-normative, bounded (<= 1024 bytes per reply),
+// freshness-tagged with `registry_revision`, and suitable for constrained
+// hosts (including Raspberry Pi Zero 2 W).
+module mncs.atlas.orient.v1;
+
+record ProjectEntry {
+    id: [byte; up_to 128],
+    name: [byte; up_to 128],
+    role: [byte; up_to 128],
+    category: [byte; up_to 64],
+    lifecycle: [byte; up_to 64],
+    authority_class: [byte; up_to 128],
+    responsibility: [byte; up_to 512],
+    dependencies: [[byte; up_to 128]; up_to 32],
+    checkout_names: [[byte; up_to 128]; up_to 8]
+}
+
+record CapClaim {
+    project: [byte; up_to 128],
+    role: [byte; up_to 128],
+    status: [byte; up_to 64]
+}
+
+record CapEntry {
+    id: [byte; up_to 128],
+    claims: [CapClaim; up_to 16]
+}
+
+record DecisionSource {
+    path: [byte; up_to 128]
+}
+
+record DecisionEntry {
+    id: [byte; up_to 128],
+    title: [byte; up_to 128],
+    owner: [byte; up_to 128],
+    status: [byte; up_to 64],
+    source: DecisionSource,
+    affected_projects: [[byte; up_to 128]; up_to 64],
+    affected_capabilities: [[byte; up_to 128]; up_to 64]
+}
+
+record RegistrySnapshot {
+    registry_revision: [byte; up_to 64],
+    registry_hash: [byte; up_to 128],
+    projects: [ProjectEntry; up_to 128],
+    capabilities: [CapEntry; up_to 64],
+    decisions: [DecisionEntry; up_to 32]
+}
+
+record OutBuf {
+    data: [byte; 1024],
+    len: u64,
+    truncated: bool
+}
+
+record BufCount {
+    buf: OutBuf,
+    count: u64
+}
+
+record DecState {
+    rem: u64,
+    digits: [byte; 20],
+    n: u64
+}
+
+record OrientReply {
+    found: bool,
+    truncated: bool,
+    output: [byte; up_to 1024]
+}
+
+fn buf_new() -> (result: OutBuf) {
+    return OutBuf { data: [0; 1024], len: 0, truncated: false };
+}
+
+fn buf_finish(b: OutBuf) -> (result: [byte; up_to 1024]) {
+    return b.data[0..b.len];
+}
+
+fn buf_push_byte(b: OutBuf, ch: byte) -> (result: OutBuf) {
+    if b.len >= 1024 {
+        return OutBuf { data: b.data, len: b.len, truncated: true };
+    }
+    return OutBuf {
+        data: replace(b.data, b.len, ch),
+        len: b.len + 1,
+        truncated: b.truncated
+    };
+}
+
+fn buf_append_128(b: OutBuf, src: [byte; up_to 128]) -> (result: OutBuf) {
+    if src.len == 0 { return b; }
+    let avail: u64 = 1024 - b.len;
+    let take: u64 = select(src.len <= avail, src.len, avail);
+    let trunc: bool = b.truncated || src.len > avail;
+    let next_data: [byte; 1024] = copy_span(b.data, b.len, src, 0, take);
+    return OutBuf { data: next_data, len: b.len + take, truncated: trunc };
+}
+
+fn buf_append_64(b: OutBuf, src: [byte; up_to 64]) -> (result: OutBuf) {
+    if src.len == 0 { return b; }
+    let avail: u64 = 1024 - b.len;
+    let take: u64 = select(src.len <= avail, src.len, avail);
+    let trunc: bool = b.truncated || src.len > avail;
+    let next_data: [byte; 1024] = copy_span(b.data, b.len, src, 0, take);
+    return OutBuf { data: next_data, len: b.len + take, truncated: trunc };
+}
+
+fn buf_append_512(b: OutBuf, src: [byte; up_to 512]) -> (result: OutBuf) {
+    if src.len == 0 { return b; }
+    let avail: u64 = 1024 - b.len;
+    let take: u64 = select(src.len <= avail, src.len, avail);
+    let trunc: bool = b.truncated || src.len > avail;
+    let next_data: [byte; 1024] = copy_span(b.data, b.len, src, 0, take);
+    return OutBuf { data: next_data, len: b.len + take, truncated: trunc };
+}
+
+fn buf_append_u64(b: OutBuf, val: u64) -> (result: OutBuf) {
+    if val == 0 {
+        return buf_push_byte(b, 48);
+    }
+    let init_st: DecState = DecState { rem: val, digits: [0; 20], n: 0 };
+    iterate step up_to 20 carrying st: DecState = init_st {
+        let active: bool = st.rem > 0;
+        let d: byte = ((st.rem % 10) + 48) as byte;
+        next st = DecState {
+            rem: select(active, st.rem / 10, 0),
+            digits: select(active, replace(st.digits, st.n, d), st.digits),
+            n: st.n + select(active, 1, 0)
+        };
+    }
+    iterate i up_to 20 carrying out: OutBuf = b {
+        let active: bool = i < st.n;
+        let idx: u64 = select(active, (st.n -% 1) -% i, 0);
+        next out = select(active, buf_push_byte(out, st.digits[idx]), out);
+    }
+    return out;
+}
+
+fn ascii_lower(ch: byte) -> (result: byte) {
+    if ch >= 65 && ch <= 90 {
+        return (ch as u64 + 32) as byte;
+    }
+    return ch;
+}
+
+fn eq_128(a: [byte; up_to 128], b: [byte; up_to 128]) -> (result: bool) {
+    if a.len != b.len { return false; }
+    iterate i over a carrying same: bool = true {
+        next same = same && a[i] == b[i];
+    }
+    return same;
+}
+
+fn eq_128_ci(a: [byte; up_to 128], b: [byte; up_to 128]) -> (result: bool) {
+    if a.len != b.len { return false; }
+    iterate i over a carrying same: bool = true {
+        next same = same && ascii_lower(a[i]) == ascii_lower(b[i]);
+    }
+    return same;
+}
+
+fn contains_ci_128(hay: [byte; up_to 128], needle: [byte; up_to 128]) -> (result: bool) {
+    if needle.len == 0 || needle.len > hay.len { return false; }
+    let limit: u64 = (hay.len - needle.len) + 1;
+    iterate start up_to 128 carrying matched: bool = false {
+        let in_range: bool = !matched && start < limit;
+        let ok: bool = select(in_range, match_at_128(hay, needle, start), false);
+        next matched = matched || ok;
+    }
+    return matched;
+}
+
+fn match_at_128(hay: [byte; up_to 128], needle: [byte; up_to 128], start: u64) -> (result: bool) {
+    if needle.len == 0 || start > hay.len { return false; }
+    if needle.len > hay.len - start { return false; }
+    iterate j over needle carrying ok: bool = true {
+        next ok = ok && ascii_lower(hay[start + j]) == ascii_lower(needle[j]);
+    }
+    return ok;
+}
+
+fn ends_with_1024(hay: [byte; up_to 1024], suffix: [byte; up_to 64]) -> (result: bool) {
+    if suffix.len == 0 || suffix.len > hay.len { return false; }
+    let off: u64 = hay.len - suffix.len;
+    iterate i over suffix carrying same: bool = true {
+        next same = same && hay[off + i] == suffix[i];
+    }
+    return same;
+}
+
+fn resolve_registry_path(current_dir: [byte; up_to 1024]) -> (result: [byte; up_to 1024]) {
+    // Ends with "mncs-atlas" -> "site/registry.json", else "mncs-atlas/site/registry.json"
+    let suffix: [byte; up_to 64] = [109,110,99,115,45,97,116,108,97,115];
+    if ends_with_1024(current_dir, suffix) {
+        return [115,105,116,101,47,114,101,103,105,115,116,114,121,46,106,115,111,110];
+    }
+    return [109,110,99,115,45,97,116,108,97,115,47,115,105,116,101,47,114,101,103,105,115,116,114,121,46,106,115,111,110];
+}
+
+fn load_snapshot(path: [byte; up_to 1024]) -> (result: RegistrySnapshot)
+    capability atlas_input
+    effect structured_read authorized_by atlas_input
+{
+    // schema: mncs-atlas.family-registry/v1
+    let schema: [byte; up_to 64] = [109,110,99,115,45,97,116,108,97,115,46,102,97,109,105,108,121,45,114,101,103,105,115,116,114,121,47,118,49];
+    return structured_read(path, schema);
+}
+
+fn find_project_index(s: RegistrySnapshot, query: [byte; up_to 128]) -> (result: u64) {
+    if query.len == 0 { return 0; }
+    iterate i over s.projects carrying found: u64 = 0 {
+        let p: ProjectEntry = s.projects[i];
+        let id_hit: bool = eq_128_ci(p.id, query);
+        iterate c over p.checkout_names carrying ck_hit: bool = false {
+            next ck_hit = ck_hit || eq_128_ci(p.checkout_names[c], query);
+        }
+        next found = select(found == 0 && (id_hit || ck_hit), i + 1, found);
+    }
+    return found;
+}
+
+fn find_capability_index(s: RegistrySnapshot, cap_id: [byte; up_to 128]) -> (result: u64) {
+    if cap_id.len == 0 { return 0; }
+    iterate i over s.capabilities carrying found: u64 = 0 {
+        next found = select(found == 0 && eq_128_ci(s.capabilities[i].id, cap_id), i + 1, found);
+    }
+    return found;
+}
+
+fn project_claims_cap(c: CapEntry, proj_id: [byte; up_to 128]) -> (result: bool) {
+    iterate i over c.claims carrying hit: bool = false {
+        next hit = hit || eq_128(c.claims[i].project, proj_id);
+    }
+    return hit;
+}
+
+fn decision_affects_project(d: DecisionEntry, proj_id: [byte; up_to 128], caps: [CapEntry; up_to 64]) -> (result: bool) {
+    if eq_128(d.owner, proj_id) { return true; }
+    iterate i over d.affected_projects carrying direct: bool = false {
+        next direct = direct || eq_128(d.affected_projects[i], proj_id);
+    }
+    if direct { return true; }
+    iterate j over caps carrying linked: bool = false {
+        let claimed: bool = project_claims_cap(caps[j], proj_id);
+        iterate k over d.affected_capabilities carrying cap_hit: bool = false {
+            next cap_hit = cap_hit || eq_128(d.affected_capabilities[k], caps[j].id);
+        }
+        next linked = linked || (claimed && cap_hit);
+    }
+    return linked;
+}
+
+fn help_text() -> (result: [byte; up_to 1024]) {
+    let b0: OutBuf = buf_new();
+    // "MNCS Atlas (native Gen-10 orientation; non-normative)\n"
+    let b1: OutBuf = buf_append_128(b0, [77,78,67,83,32,65,116,108,97,115,32,40,110,97,116,105,118,101,32,71,101,110,45,49,48,32,111,114,105,101,110,116,97,116,105,111,110,59,32,110,111,110,45,110,111,114,109,97,116,105,118,101,41,10]);
+    // "Usage: mncs-atlas <command> [arg]\n"
+    let b2: OutBuf = buf_append_128(b1, [85,115,97,103,101,58,32,109,110,99,115,45,97,116,108,97,115,32,60,99,111,109,109,97,110,100,62,32,91,97,114,103,93,10]);
+    // "  orient                 Ecosystem overview, principles, native tooling\n"
+    let b3: OutBuf = buf_append_128(b2, [32,32,111,114,105,101,110,116,32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,69,99,111,115,121,115,116,101,109,32,111,118,101,114,118,105,101,119,44,32,112,114,105,110,99,105,112,108,101,115,44,32,110,97,116,105,118,101,32,116,111,111,108,105,110,103,10]);
+    // "  context <project>      Role, authority, deps, used_by, caps, decisions\n"
+    let b4: OutBuf = buf_append_128(b3, [32,32,99,111,110,116,101,120,116,32,60,112,114,111,106,101,99,116,62,32,32,32,32,32,32,82,111,108,101,44,32,97,117,116,104,111,114,105,116,121,44,32,100,101,112,115,44,32,117,115,101,100,95,98,121,44,32,99,97,112,115,44,32,100,101,99,105,115,105,111,110,115,10]);
+    // "  owner <capability>     Capability owners, roles, and authority\n"
+    let b5: OutBuf = buf_append_128(b4, [32,32,111,119,110,101,114,32,60,99,97,112,97,98,105,108,105,116,121,62,32,32,32,32,32,67,97,112,97,98,105,108,105,116,121,32,111,119,110,101,114,115,44,32,114,111,108,101,115,44,32,97,110,100,32,97,117,116,104,111,114,105,116,121,10]);
+    // "  related <project>      Dependencies, reverse dependents, capabilities\n"
+    let b6: OutBuf = buf_append_128(b5, [32,32,114,101,108,97,116,101,100,32,60,112,114,111,106,101,99,116,62,32,32,32,32,32,32,68,101,112,101,110,100,101,110,99,105,101,115,44,32,114,101,118,101,114,115,101,32,100,101,112,101,110,100,101,110,116,115,44,32,99,97,112,97,98,105,108,105,116,105,101,115,10]);
+    // "  decisions <project>    Architectural decisions affecting a project\n"
+    let b7: OutBuf = buf_append_128(b6, [32,32,100,101,99,105,115,105,111,110,115,32,60,112,114,111,106,101,99,116,62,32,32,32,32,65,114,99,104,105,116,101,99,116,117,114,97,108,32,100,101,99,105,115,105,111,110,115,32,97,102,102,101,99,116,105,110,103,32,97,32,112,114,111,106,101,99,116,10]);
+    // "  capabilities           Bounded list of family capabilities and owners\n"
+    let b8: OutBuf = buf_append_128(b7, [32,32,99,97,112,97,98,105,108,105,116,105,101,115,32,32,32,32,32,32,32,32,32,32,32,66,111,117,110,100,101,100,32,108,105,115,116,32,111,102,32,102,97,109,105,108,121,32,99,97,112,97,98,105,108,105,116,105,101,115,32,97,110,100,32,111,119,110,101,114,115,10]);
+    // "  find <query>           Search projects and capabilities by substring\n"
+    let b9: OutBuf = buf_append_128(b8, [32,32,102,105,110,100,32,60,113,117,101,114,121,62,32,32,32,32,32,32,32,32,32,32,32,83,101,97,114,99,104,32,112,114,111,106,101,99,116,115,32,97,110,100,32,99,97,112,97,98,105,108,105,116,105,101,115,32,98,121,32,115,117,98,115,116,114,105,110,103,10]);
+    // "  registry | archive | orientation-tests | journal-dashboard-tests\n"
+    let b10: OutBuf = buf_append_128(b9, [32,32,114,101,103,105,115,116,114,121,32,124,32,97,114,99,104,105,118,101,32,124,32,111,114,105,101,110,116,97,116,105,111,110,45,116,101,115,116,115,32,124,32,106,111,117,114,110,97,108,45,100,97,115,104,98,111,97,114,100,45,116,101,115,116,115,10]);
+    // "Run orient/context/owner/related/decisions/find from Projects or mncs-atlas.\n"
+    let b11: OutBuf = buf_append_128(b10, [82,117,110,32,111,114,105,101,110,116,47,99,111,110,116,101,120,116,47,111,119,110,101,114,47,114,101,108,97,116,101,100,47,100,101,99,105,115,105,111,110,115,47,102,105,110,100,32,102,114,111,109,32,80,114,111,106,101,99,116,115,32,111,114,32,109,110,99,115,45,97,116,108,97,115,46,10]);
+    return buf_finish(b11);
+}
+
+fn orient_summary(s: RegistrySnapshot) -> (result: [byte; up_to 1024]) {
+    let b0: OutBuf = buf_new();
+    // "MNCS Ecosystem Orientation (Atlas; non-normative)\n"
+    let b1: OutBuf = buf_append_128(b0, [77,78,67,83,32,69,99,111,115,121,115,116,101,109,32,79,114,105,101,110,116,97,116,105,111,110,32,40,65,116,108,97,115,59,32,110,111,110,45,110,111,114,109,97,116,105,118,101,41,10]);
+    // "Principles: host replaceable; semantic relationships continuous; FAIL>UNKNOWN>PASS.\n"
+    let b2: OutBuf = buf_append_128(b1, [80,114,105,110,99,105,112,108,101,115,58,32,104,111,115,116,32,114,101,112,108,97,99,101,97,98,108,101,59,32,115,101,109,97,110,116,105,99,32,114,101,108,97,116,105,111,110,115,104,105,112,115,32,99,111,110,116,105,110,117,111,117,115,59,32,70,65,73,76,62,85,78,75,78,79,87,78,62,80,65,83,83,46,10]);
+    // "Native dev: Gen-10 pure mncs-language (.mncs); run via mncs-gen10 & repo bin/mncs-*.\n"
+    let b3: OutBuf = buf_append_128(b2, [78,97,116,105,118,101,32,100,101,118,58,32,71,101,110,45,49,48,32,112,117,114,101,32,109,110,99,115,45,108,97,110,103,117,97,103,101,32,40,46,109,110,99,115,41,59,32,114,117,110,32,118,105,97,32,109,110,99,115,45,103,101,110,49,48,32,38,32,114,101,112,111,32,98,105,110,47,109,110,99,115,45,42,46,10]);
+    // "Authority: MNCS/MNCDS own normative specs; repos own code; Environment owns sessions/claims.\n"
+    let b4: OutBuf = buf_append_128(b3, [65,117,116,104,111,114,105,116,121,58,32,77,78,67,83,47,77,78,67,68,83,32,111,119,110,32,110,111,114,109,97,116,105,118,101,32,115,112,101,99,115,59,32,114,101,112,111,115,32,111,119,110,32,99,111,100,101,59,32,69,110,118,105,114,111,110,109,101,110,116,32,111,119,110,115,32,115,101,115,115,105,111,110,115,47,99,108,97,105,109,115,46,10]);
+    // "Registry: rev="
+    let b5: OutBuf = buf_append_128(b4, [82,101,103,105,115,116,114,121,58,32,114,101,118,61]);
+    let b6: OutBuf = buf_append_64(b5, s.registry_revision);
+    // " projects="
+    let b7: OutBuf = buf_append_u64(buf_append_128(b6, [32,112,114,111,106,101,99,116,115,61]), s.projects.len);
+    // " caps="
+    let b8: OutBuf = buf_append_u64(buf_append_128(b7, [32,99,97,112,115,61]), s.capabilities.len);
+    // " decisions="
+    let b9: OutBuf = buf_append_u64(buf_append_128(b8, [32,100,101,99,105,115,105,111,110,115,61]), s.decisions.len);
+    // " (source: site/registry.json)\n"
+    let b10: OutBuf = buf_append_128(b9, [32,40,115,111,117,114,99,101,58,32,115,105,116,101,47,114,101,103,105,115,116,114,121,46,106,115,111,110,41,10]);
+    // "Core entry: mncs-atlas context <project> | owner <cap> | related <project> | decisions <project>\n"
+    let b11: OutBuf = buf_append_128(b10, [67,111,114,101,32,101,110,116,114,121,58,32,109,110,99,115,45,97,116,108,97,115,32,99,111,110,116,101,120,116,32,60,112,114,111,106,101,99,116,62,32,124,32,111,119,110,101,114,32,60,99,97,112,62,32,124,32,114,101,108,97,116,101,100,32,60,112,114,111,106,101,99,116,62,32,124,32,100,101,99,105,115,105,111,110,115,32,60,112,114,111,106,101,99,116,62,10]);
+    // "Discover: mncs-atlas capabilities | find <query> (includes non-Git local mncs-alpine)\n"
+    let b12: OutBuf = buf_append_128(b11, [68,105,115,99,111,118,101,114,58,32,109,110,99,115,45,97,116,108,97,115,32,99,97,112,97,98,105,108,105,116,105,101,115,32,124,32,102,105,110,100,32,60,113,117,101,114,121,62,32,40,105,110,99,108,117,100,101,115,32,110,111,110,45,71,105,116,32,108,111,99,97,108,32,109,110,99,115,45,97,108,112,105,110,101,41,10]);
+    // "Work safely: check mncs-environment/README.md, .mncs/project.json, active claims, linked worktrees.\n"
+    let b13: OutBuf = buf_append_128(b12, [87,111,114,107,32,115,97,102,101,108,121,58,32,99,104,101,99,107,32,109,110,99,115,45,101,110,118,105,114,111,110,109,101,110,116,47,82,69,65,68,77,69,46,109,100,44,32,46,109,110,99,115,47,112,114,111,106,101,99,116,46,106,115,111,110,44,32,97,99,116,105,118,101,32,99,108,97,105,109,115,44,32,108,105,110,107,101,100,32,119,111,114,107,116,114,101,101,115,46,10]);
+    return buf_finish(b13);
+}
+
+fn append_csv_item(b: OutBuf, item: [byte; up_to 128], count: u64) -> (result: OutBuf) {
+    let sep: OutBuf = select(count > 0, buf_append_128(b, [44, 32]), b);
+    return buf_append_128(sep, item);
+}
+
+fn project_context(s: RegistrySnapshot, query: [byte; up_to 128]) -> (result: OrientReply) {
+    let pos: u64 = find_project_index(s, query);
+    if pos == 0 {
+        let e0: OutBuf = buf_append_128(buf_new(), [117,110,107,110,111,119,110,32,112,114,111,106,101,99,116,58,32]);
+        let e1: OutBuf = buf_append_128(e0, query);
+        let e2: OutBuf = buf_append_128(e1, [10,72,105,110,116,58,32,114,117,110,32,39,109,110,99,115,45,97,116,108,97,115,32,102,105,110,100,32,60,113,117,101,114,121,62,39,10]);
+        return OrientReply { found: false, truncated: e2.truncated, output: buf_finish(e2) };
+    }
+    let p: ProjectEntry = s.projects[pos - 1];
+    // "project: <id> (<name>)\n"
+    let b1: OutBuf = buf_append_128(buf_new(), [112,114,111,106,101,99,116,58,32]);
+    let b2: OutBuf = buf_append_128(b1, p.id);
+    let b3: OutBuf = buf_append_128(b2, [32,40]);
+    let b4: OutBuf = buf_append_128(b3, p.name);
+    let b5: OutBuf = buf_append_128(b4, [41,10,114,111,108,101,58,32]);
+    let b6: OutBuf = buf_append_128(b5, p.role);
+    let b7: OutBuf = buf_append_128(b6, [32,124,32,99,97,116,101,103,111,114,121,58,32]);
+    let b8: OutBuf = buf_append_64(b7, p.category);
+    let b9: OutBuf = buf_append_128(b8, [32,124,32,108,105,102,101,99,121,99,108,101,58,32]);
+    let b10: OutBuf = buf_append_64(b9, p.lifecycle);
+    // "\nauthority: <authority_class>"
+    let b11: OutBuf = buf_append_128(b10, [10,97,117,116,104,111,114,105,116,121,58,32]);
+    let b12: OutBuf = buf_append_128(b11, p.authority_class);
+    // " | checkout: <checkout_names[0]>\n"
+    let b13: OutBuf = buf_append_128(b12, [32,124,32,99,104,101,99,107,111,117,116,58,32]);
+    let b14: OutBuf = select(p.checkout_names.len > 0, buf_append_128(b13, p.checkout_names[0]), buf_append_128(b13, p.id));
+    // "\nowns: <responsibility>\n"
+    let b15: OutBuf = buf_append_128(b14, [10,111,119,110,115,58,32]);
+    let b16: OutBuf = buf_append_512(b15, p.responsibility);
+    // "\ndeps: "
+    let b17: OutBuf = buf_append_128(b16, [10,100,101,112,115,58,32]);
+    iterate di over p.dependencies carrying bd: OutBuf = b17 {
+        next bd = append_csv_item(bd, p.dependencies[di], di);
+    }
+    let bd_fin: OutBuf = select(p.dependencies.len == 0, buf_append_128(bd, [110,111,110,101]), bd);
+    // "\nused_by: "
+    let b18: OutBuf = buf_append_128(bd_fin, [10,117,115,101,100,95,98,121,58,32]);
+    iterate pi over s.projects carrying bu: BufCount = BufCount { buf: b18, count: 0 } {
+        let other: ProjectEntry = s.projects[pi];
+        iterate dj over other.dependencies carrying depends: bool = false {
+            next depends = depends || eq_128(other.dependencies[dj], p.id);
+        }
+        next bu = BufCount {
+            buf: select(depends && bu.count < 8, append_csv_item(bu.buf, other.id, bu.count), bu.buf),
+            count: bu.count + select(depends, 1, 0)
+        };
+    }
+    let bu_fin: OutBuf = select(bu.count == 0, buf_append_128(bu.buf, [110,111,110,101]), bu.buf);
+    // "\ncaps: "
+    let b19: OutBuf = buf_append_128(bu_fin, [10,99,97,112,115,58,32]);
+    iterate ci over s.capabilities carrying bc: BufCount = BufCount { buf: b19, count: 0 } {
+        let hit: bool = project_claims_cap(s.capabilities[ci], p.id);
+        next bc = BufCount {
+            buf: select(hit && bc.count < 6, append_csv_item(bc.buf, s.capabilities[ci].id, bc.count), bc.buf),
+            count: bc.count + select(hit, 1, 0)
+        };
+    }
+    let bc_fin: OutBuf = select(bc.count == 0, buf_append_128(bc.buf, [110,111,110,101]), bc.buf);
+    // "\natlas_rev: <rev> (non-normative; check repo .mncs/project.json & bin/)\n"
+    let b20: OutBuf = buf_append_128(bc_fin, [10,97,116,108,97,115,95,114,101,118,58,32]);
+    let b21: OutBuf = buf_append_64(b20, s.registry_revision);
+    let b22: OutBuf = buf_append_128(b21, [32,40,110,111,110,45,110,111,114,109,97,116,105,118,101,59,32,99,104,101,99,107,32,114,101,112,111,32,46,109,110,99,115,47,112,114,111,106,101,99,116,46,106,115,111,110,32,38,32,98,105,110,47,41,10]);
+    return OrientReply { found: true, truncated: b22.truncated, output: buf_finish(b22) };
+}
+
+fn capability_owner(s: RegistrySnapshot, cap_id: [byte; up_to 128]) -> (result: OrientReply) {
+    let pos: u64 = find_capability_index(s, cap_id);
+    if pos == 0 {
+        let e0: OutBuf = buf_append_128(buf_new(), [117,110,107,110,111,119,110,32,99,97,112,97,98,105,108,105,116,121,58,32]);
+        let e1: OutBuf = buf_append_128(e0, cap_id);
+        let e2: OutBuf = buf_append_128(e1, [10,72,105,110,116,58,32,114,117,110,32,39,109,110,99,115,45,97,116,108,97,115,32,99,97,112,97,98,105,108,105,116,105,101,115,39,10]);
+        return OrientReply { found: false, truncated: e2.truncated, output: buf_finish(e2) };
+    }
+    let cap: CapEntry = s.capabilities[pos - 1];
+    // "capability: <id>\n"
+    let b1: OutBuf = buf_append_128(buf_new(), [99,97,112,97,98,105,108,105,116,121,58,32]);
+    let b2: OutBuf = buf_append_128(b1, cap.id);
+    let b3: OutBuf = buf_push_byte(b2, 10);
+    iterate i over cap.claims carrying bc: OutBuf = b3 {
+        let cl: CapClaim = cap.claims[i];
+        let c1: OutBuf = buf_append_128(bc, [32,32,45,32]);
+        let c2: OutBuf = buf_append_128(c1, cl.project);
+        let c3: OutBuf = buf_append_128(c2, [32,40]);
+        let c4: OutBuf = buf_append_128(c3, cl.role);
+        let c5: OutBuf = buf_append_128(c4, [41,10]);
+        next bc = c5;
+    }
+    let b4: OutBuf = buf_append_128(bc, [97,116,108,97,115,95,114,101,118,58,32]);
+    let b5: OutBuf = buf_push_byte(buf_append_64(b4, s.registry_revision), 10);
+    return OrientReply { found: true, truncated: b5.truncated, output: buf_finish(b5) };
+}
+
+fn project_related(s: RegistrySnapshot, query: [byte; up_to 128]) -> (result: OrientReply) {
+    let pos: u64 = find_project_index(s, query);
+    if pos == 0 {
+        let e0: OutBuf = buf_append_128(buf_new(), [117,110,107,110,111,119,110,32,112,114,111,106,101,99,116,58,32]);
+        let e1: OutBuf = buf_push_byte(buf_append_128(e0, query), 10);
+        return OrientReply { found: false, truncated: e1.truncated, output: buf_finish(e1) };
+    }
+    let p: ProjectEntry = s.projects[pos - 1];
+    // "related: <id>\ndeps: "
+    let b1: OutBuf = buf_append_128(buf_new(), [114,101,108,97,116,101,100,58,32]);
+    let b2: OutBuf = buf_append_128(b1, p.id);
+    let b3: OutBuf = buf_append_128(b2, [10,100,101,112,115,58,32]);
+    iterate di over p.dependencies carrying bd: OutBuf = b3 {
+        next bd = append_csv_item(bd, p.dependencies[di], di);
+    }
+    let bd_fin: OutBuf = select(p.dependencies.len == 0, buf_append_128(bd, [110,111,110,101]), bd);
+    // "\nused_by: "
+    let b4: OutBuf = buf_append_128(bd_fin, [10,117,115,101,100,95,98,121,58,32]);
+    iterate pi over s.projects carrying bu: BufCount = BufCount { buf: b4, count: 0 } {
+        let other: ProjectEntry = s.projects[pi];
+        iterate dj over other.dependencies carrying depends: bool = false {
+            next depends = depends || eq_128(other.dependencies[dj], p.id);
+        }
+        next bu = BufCount {
+            buf: select(depends && bu.count < 16, append_csv_item(bu.buf, other.id, bu.count), bu.buf),
+            count: bu.count + select(depends, 1, 0)
+        };
+    }
+    let bu_fin: OutBuf = select(bu.count == 0, buf_append_128(bu.buf, [110,111,110,101]), bu.buf);
+    // "\ncaps: "
+    let b5: OutBuf = buf_append_128(bu_fin, [10,99,97,112,115,58,32]);
+    iterate ci over s.capabilities carrying bc: BufCount = BufCount { buf: b5, count: 0 } {
+        let hit: bool = project_claims_cap(s.capabilities[ci], p.id);
+        next bc = BufCount {
+            buf: select(hit && bc.count < 12, append_csv_item(bc.buf, s.capabilities[ci].id, bc.count), bc.buf),
+            count: bc.count + select(hit, 1, 0)
+        };
+    }
+    let bc_fin: OutBuf = select(bc.count == 0, buf_append_128(bc.buf, [110,111,110,101]), bc.buf);
+    let b6: OutBuf = buf_append_128(bc_fin, [10,97,116,108,97,115,95,114,101,118,58,32]);
+    let b7: OutBuf = buf_push_byte(buf_append_64(b6, s.registry_revision), 10);
+    return OrientReply { found: true, truncated: b7.truncated, output: buf_finish(b7) };
+}
+
+fn project_decisions(s: RegistrySnapshot, query: [byte; up_to 128]) -> (result: OrientReply) {
+    let pos: u64 = find_project_index(s, query);
+    if pos == 0 {
+        let e0: OutBuf = buf_append_128(buf_new(), [117,110,107,110,111,119,110,32,112,114,111,106,101,99,116,58,32]);
+        let e1: OutBuf = buf_push_byte(buf_append_128(e0, query), 10);
+        return OrientReply { found: false, truncated: e1.truncated, output: buf_finish(e1) };
+    }
+    let p: ProjectEntry = s.projects[pos - 1];
+    // "decisions: <id>\n"
+    let b1: OutBuf = buf_append_128(buf_new(), [100,101,99,105,115,105,111,110,115,58,32]);
+    let b2: OutBuf = buf_push_byte(buf_append_128(b1, p.id), 10);
+    iterate i over s.decisions carrying bd: BufCount = BufCount { buf: b2, count: 0 } {
+        let d: DecisionEntry = s.decisions[i];
+        let keep: bool = decision_affects_project(d, p.id, s.capabilities);
+        let d1: OutBuf = buf_append_128(bd.buf, [32,32,45,32]);
+        let d2: OutBuf = buf_append_128(d1, d.id);
+        let d3: OutBuf = buf_append_128(d2, [32,91]);
+        let d4: OutBuf = buf_append_64(d3, d.status);
+        let d5: OutBuf = buf_append_128(d4, [93,32]);
+        let d5b: OutBuf = buf_append_128(d5, d.owner);
+        let d5c: OutBuf = buf_push_byte(d5b, 58);
+        let d6: OutBuf = buf_push_byte(buf_append_128(d5c, d.source.path), 10);
+        next bd = BufCount {
+            buf: select(keep, d6, bd.buf),
+            count: bd.count + select(keep, 1, 0)
+        };
+    }
+    let bd_fin: OutBuf = select(bd.count == 0, buf_append_128(bd.buf, [32,32,110,111,110,101,10]), bd.buf);
+    let b3: OutBuf = buf_append_128(bd_fin, [97,116,108,97,115,95,114,101,118,58,32]);
+    let b4: OutBuf = buf_push_byte(buf_append_64(b3, s.registry_revision), 10);
+    return OrientReply { found: true, truncated: b4.truncated, output: buf_finish(b4) };
+}
+
+fn is_authority_role(role: [byte; up_to 128]) -> (result: bool) {
+    // canonical-authority or primary-implementation
+    let is_canon: bool = eq_128(role, [99,97,110,111,110,105,99,97,108,45,97,117,116,104,111,114,105,116,121]);
+    let is_prim: bool = eq_128(role, [112,114,105,109,97,114,121,45,105,109,112,108,101,109,101,110,116,97,116,105,111,110]);
+    return is_canon || is_prim;
+}
+
+fn primary_owner_idx(cap: CapEntry) -> (result: u64) {
+    iterate i over cap.claims carrying found: u64 = 0 {
+        next found = select(found == 0 && is_authority_role(cap.claims[i].role), i + 1, found);
+    }
+    if found > 0 { return found - 1; }
+    return 0;
+}
+
+fn list_capabilities(s: RegistrySnapshot) -> (result: [byte; up_to 1024]) {
+    // "capabilities (<N>, rev=<rev>):\n"
+    let b1: OutBuf = buf_append_128(buf_new(), [99,97,112,97,98,105,108,105,116,105,101,115,32,40]);
+    let b2: OutBuf = buf_append_u64(b1, s.capabilities.len);
+    let b3: OutBuf = buf_append_128(b2, [44,32,114,101,118,61]);
+    let b4: OutBuf = buf_append_128(buf_append_64(b3, s.registry_revision), [41,58,10]);
+    iterate i over s.capabilities carrying bc: BufCount = BufCount { buf: b4, count: 0 } {
+        let cap: CapEntry = s.capabilities[i];
+        let oidx: u64 = primary_owner_idx(cap);
+        let owner_len: u64 = select(cap.claims.len > 0, cap.claims[oidx].project.len + 4, 0);
+        let line_len: u64 = 2 + cap.id.len + owner_len + 1;
+        let fits: bool = bc.buf.len + line_len <= 955;
+        let c1: OutBuf = buf_append_128(bc.buf, [32,32]);
+        let c2: OutBuf = buf_append_128(c1, cap.id);
+        let c3: OutBuf = select(cap.claims.len > 0, buf_append_128(buf_append_128(c2, [32,45,62,32]), cap.claims[oidx].project), c2);
+        let c4: OutBuf = buf_push_byte(c3, 10);
+        next bc = BufCount {
+            buf: select(fits, c4, bc.buf),
+            count: bc.count + select(fits, 1, 0)
+        };
+    }
+    if bc.count < s.capabilities.len {
+        let rem: u64 = s.capabilities.len - bc.count;
+        // "... (+"
+        let f1: OutBuf = buf_append_128(bc.buf, [46,46,46,32,40,43]);
+        let f2: OutBuf = buf_append_u64(f1, rem);
+        // " more; use 'mncs-atlas find <query>' or 'owner <cap>')\n"
+        let f3: OutBuf = buf_append_128(f2, [32,109,111,114,101,59,32,117,115,101,32,39,109,110,99,115,45,97,116,108,97,115,32,102,105,110,100,32,60,113,117,101,114,121,62,39,32,111,114,32,39,111,119,110,101,114,32,60,99,97,112,62,39,41,10]);
+        return buf_finish(f3);
+    }
+    return buf_finish(bc.buf);
+}
+
+fn find_entries(s: RegistrySnapshot, needle: [byte; up_to 128]) -> (result: OrientReply) {
+    if needle.len == 0 {
+        let e: OutBuf = buf_append_128(buf_new(), [113,117,101,114,121,32,114,101,113,117,105,114,101,100,10]);
+        return OrientReply { found: false, truncated: false, output: buf_finish(e) };
+    }
+    // "find: <needle>\nprojects: "
+    let b1: OutBuf = buf_append_128(buf_new(), [102,105,110,100,58,32]);
+    let b2: OutBuf = buf_append_128(b1, needle);
+    let b3: OutBuf = buf_append_128(b2, [10,112,114,111,106,101,99,116,115,58,32]);
+    iterate pi over s.projects carrying bp: BufCount = BufCount { buf: b3, count: 0 } {
+        let p: ProjectEntry = s.projects[pi];
+        let hit: bool = contains_ci_128(p.id, needle) || contains_ci_128(p.role, needle);
+        next bp = BufCount {
+            buf: select(hit && bp.count < 12, append_csv_item(bp.buf, p.id, bp.count), bp.buf),
+            count: bp.count + select(hit, 1, 0)
+        };
+    }
+    let bp_fin: OutBuf = select(bp.count == 0, buf_append_128(bp.buf, [110,111,110,101]), bp.buf);
+    // "\ncaps: "
+    let b4: OutBuf = buf_append_128(bp_fin, [10,99,97,112,115,58,32]);
+    iterate ci over s.capabilities carrying bc: BufCount = BufCount { buf: b4, count: 0 } {
+        let hit: bool = contains_ci_128(s.capabilities[ci].id, needle);
+        next bc = BufCount {
+            buf: select(hit && bc.count < 12, append_csv_item(bc.buf, s.capabilities[ci].id, bc.count), bc.buf),
+            count: bc.count + select(hit, 1, 0)
+        };
+    }
+    let bc_fin: OutBuf = select(bc.count == 0, buf_append_128(bc.buf, [110,111,110,101]), bc.buf);
+    let b5: OutBuf = buf_append_128(bc_fin, [10,97,116,108,97,115,95,114,101,118,58,32]);
+    let b6: OutBuf = buf_push_byte(buf_append_64(b5, s.registry_revision), 10);
+    return OrientReply { found: (bp.count + bc.count) > 0, truncated: b6.truncated, output: buf_finish(b6) };
+}

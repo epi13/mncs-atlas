@@ -4,6 +4,20 @@
 
 Atlas publishes a [family registry](site/registry.html), [dashboard](site/dashboard.html) and [development journal](site/journal/index.html). Open the static pages directly or read their adjacent JSON snapshots. The site requires no client scripts.
 
+## Agent orientation CLI (native Gen-10 MNCS)
+
+Run `mncs-atlas` (or `bin/mncs-atlas`) from the workspace root (`Projects`) or `mncs-atlas` for bounded, freshness-tagged, pure-MNCS ecosystem orientation without reading multiple repositories:
+
+```bash
+mncs-atlas orient
+mncs-atlas context <project>
+mncs-atlas owner <capability>
+mncs-atlas related <project>
+mncs-atlas decisions <project>
+mncs-atlas capabilities
+mncs-atlas find <query>
+```
+
 ## Native checks
 
 See [native journal recovery and handoff](docs/NATIVE_ARCHIVE.md) for isolated archive import, evidence lookup and correction replay.
