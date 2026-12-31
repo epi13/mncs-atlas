@@ -125,11 +125,14 @@ jobs:
           test -z "$(git ls-files '*.rs' '*.py' '*.sh')"
           mkdir -p target/receipts
           if "${runner[@]}" bin/mncs-atlas unknown; then exit 1; fi
+          "${runner[@]}" bin/mncs-atlas --help </dev/null | grep -Fq "MNCS Atlas"
+          "${runner[@]}" bin/mncs-atlas orient </dev/null | grep -Fq "MNCS Ecosystem Orientation"
+          "${runner[@]}" bin/mncs-atlas context mncs-alpine </dev/null | grep -Fq "project: mncs-alpine"
           while read -ra cmd; do
             echo "${cmd[1]}"
             "${runner[@]}" "${cmd[@]}" </dev/null > "target/receipts/${cmd[1]}.json"
           done < <(jq -r '.contracts.tests[].command.argv|@tsv' .mncs/project.json | tr -d '\r')
-          jq -se 'length==6 and ([.[].summary.passed]|add)==30 and all(.[]; .verdict=="PASS" and .execution.fallback==false and .execution.host_subprocesses==0 and .summary.passed==.selection.available_test_count)' target/receipts/*-tests.json
+          jq -se 'length==7 and ([.[].summary.passed]|add)==34 and all(.[]; .verdict=="PASS" and .execution.fallback==false and .execution.host_subprocesses==0 and .summary.passed==.selection.available_test_count)' target/receipts/*-tests.json
           jq -e --slurpfile catalog registry/project-catalog.json '.status=="returned" and (.call.effects|length)==2 and .call.returned[0].integer.value==($catalog[0].projects|length)' target/receipts/registry.json
       - uses: actions/upload-artifact@v7.0.2
         if: always()
