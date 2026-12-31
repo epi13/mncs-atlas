@@ -12,6 +12,13 @@ fn clamp_128(src: [byte; up_to 1024]) -> (result: [byte; up_to 128]) {
     return copied[0..n];
 }
 
+fn clamp_64(src: [byte; up_to 1024]) -> (result: [byte; up_to 64]) {
+    let n: u64 = select(src.len <= 64, src.len, 64);
+    let seed: [byte; 64] = [0; 64];
+    let copied: [byte; 64] = copy_span(seed, 0, src, 0, n);
+    return copied[0..n];
+}
+
 fn missing_arg() -> (result: app.ApplicationExit) {
     // "missing required argument; run 'mncs-atlas --help'\n"
     return app.failure([109,105,115,115,105,110,103,32,114,101,113,117,105,114,101,100,32,97,114,103,117,109,101,110,116,59,32,114,117,110,32,39,109,110,99,115,45,97,116,108,97,115,32,45,45,104,101,108,112,39,10], 2);
@@ -33,9 +40,21 @@ fn main(ctx: app.ApplicationContext) -> (result: app.ApplicationExit)
     }
     let path: [byte; up_to 1024] = orient.resolve_registry_path(ctx.current_dir);
     let snap: orient.RegistrySnapshot = orient.load_snapshot(path);
-    // orient
+    // orient [--since <rev>]
     if orient.eq_128(cmd, [111,114,105,101,110,116]) {
+        if ctx.argv_count >= 3 {
+            let flag: [byte; up_to 128] = clamp_128(ctx.argv[1]);
+            // --since
+            if orient.eq_128(flag, [45,45,115,105,110,99,101]) {
+                let since_rev: [byte; up_to 64] = clamp_64(ctx.argv[2]);
+                return app.success(orient.orient_incremental(snap, since_rev));
+            }
+        }
         return app.success(orient.orient_summary(snap));
+    }
+    // scopes
+    if orient.eq_128(cmd, [115,99,111,112,101,115]) {
+        return app.success(orient.scopes_summary(snap));
     }
     // capabilities
     if orient.eq_128(cmd, [99,97,112,97,98,105,108,105,116,105,101,115]) {

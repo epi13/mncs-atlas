@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: epi13/mncs-compiler
-          ref: 4c1068cff0252a498b628d65c4c8876ce6d9db39
+          ref: 4f04e49
           path: compiler
           sparse-checkout: bootstrap/gen10
           persist-credentials: false
@@ -43,7 +43,7 @@ jobs:
         working-directory: bootstrap
         shell: bash
         run: |
-          for patch in windows-publication owned-admission paged-observation application-stdin static-proofs native-call-files native-cache-lock inventory-closure test-receipt; do
+          for patch in windows-publication owned-admission paged-observation application-stdin static-proofs native-call-files native-cache-lock inventory-closure test-receipt structured-grant-root; do
             git apply --cached "../compiler/bootstrap/gen10/$patch.patch"
           done
           git checkout-index -f -a

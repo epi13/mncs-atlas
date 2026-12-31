@@ -86,7 +86,8 @@ test first_contact_and_idempotence() -> (result: TestResult) {
     let ok_same: bool = o1.len == o2.len;
     let path_atlas: [byte; up_to 1024] = orient.resolve_registry_path([47,104,111,109,101,47,109,110,99,115,45,97,116,108,97,115]);
     let path_root: [byte; up_to 1024] = orient.resolve_registry_path([47,104,111,109,101,47,80,114,111,106,101,99,116,115]);
-    let ok_paths: bool = path_atlas.len == 18 && path_root.len == 29;
+    // CWD-independent: always resolves to "site/registry.json" (18 bytes) beneath atlas_input grant root.
+    let ok_paths: bool = path_atlas.len == 18 && path_root.len == 18;
     return from_assertion(equals_bool(true, ok_bounds && ok_same && ok_paths, 98101));
 }
 
@@ -122,4 +123,47 @@ test negative_controls_unknown_and_empty() -> (result: TestResult) {
     let ok1: bool = !bad_proj.found && !bad_cap.found && !bad_rel.found;
     let ok2: bool = !bad_dec.found && !empty_find.found && !miss_find.found;
     return from_assertion(equals_bool(true, ok1 && ok2, 98104));
+}
+
+test incremental_orient_and_scopes_consistency() -> (result: TestResult) {
+    let snap: orient.RegistrySnapshot = sample_snapshot();
+    // Same revision -> minimal incremental output (<100 bytes)
+    let same_out: [byte; up_to 1024] = orient.orient_incremental(snap, snap.registry_revision);
+    // Different revision -> update notification
+    let diff_out: [byte; up_to 1024] = orient.orient_incremental(snap, [111,108,100,45,114,101,118]);
+    let scopes: [byte; up_to 1024] = orient.scopes_summary(snap);
+    let local_n: u64 = orient.count_local_projects(snap);
+    let ok: bool = local_n == 1 && same_out.len > 20 && same_out.len < 100 && diff_out.len > same_out.len && scopes.len > 100 && scopes.len <= 1024;
+    return from_assertion(equals_bool(true, ok, 98105));
+}
+
+test dynamic_project_registration_and_retirement() -> (result: TestResult) {
+    // Demonstrate adding, modifying, and retiring a controlled project updates
+    // all orientation projections dynamically without code changes.
+    let base: orient.RegistrySnapshot = sample_snapshot();
+    let p_new: orient.ProjectEntry = orient.ProjectEntry {
+        id: [109,110,99,115,45,112,114,111,98,101],
+        name: [77,78,67,83,32,80,114,111,98,101],
+        role: [110,111,110,45,103,105,116,45,108,111,99,97,108],
+        category: [97,115,115,117,114,97,110,99,101],
+        lifecycle: [101,120,112,101,114,105,109,101,110,116,97,108],
+        authority_class: [108,111,99,97,108,45,112,114,111,106,101,99,116],
+        responsibility: [80,114,111,98,101],
+        dependencies: [[109,110,99,115,45,100,111,99,116,111,114]],
+        checkout_names: [[109,110,99,115,45,112,114,111,98,101]]
+    };
+    let added: orient.RegistrySnapshot = orient.RegistrySnapshot {
+        registry_revision: [114,101,118,45,97,100,100,101,100],
+        registry_hash: base.registry_hash,
+        projects: [base.projects[0], base.projects[1], base.projects[2], p_new],
+        capabilities: base.capabilities,
+        decisions: base.decisions
+    };
+    let before_ctx: orient.OrientReply = orient.project_context(base, [109,110,99,115,45,112,114,111,98,101]);
+    let after_ctx: orient.OrientReply = orient.project_context(added, [109,110,99,115,45,112,114,111,98,101]);
+    let local_before: u64 = orient.count_local_projects(base);
+    let local_after: u64 = orient.count_local_projects(added);
+    let inc_diff: [byte; up_to 1024] = orient.orient_incremental(added, base.registry_revision);
+    let ok: bool = !before_ctx.found && after_ctx.found && local_before == 1 && local_after == 2 && inc_diff.len > 100;
+    return from_assertion(equals_bool(true, ok, 98106));
 }
