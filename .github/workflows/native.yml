@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           repository: epi13/mncs-compiler
-          ref: 4f04e49
+          ref: 4f04e49b939d2a5c615d48add8c64f69853987f5
           path: compiler
           sparse-checkout: bootstrap/gen10
           persist-credentials: false
@@ -43,7 +43,7 @@ jobs:
         working-directory: bootstrap
         shell: bash
         run: |
-          for patch in windows-publication owned-admission paged-observation application-stdin static-proofs native-call-files native-cache-lock inventory-closure test-receipt structured-grant-root; do
+          for patch in windows-publication linux-literal-process owned-admission paged-observation application-stdin static-proofs native-call-files native-cache-lock inventory-closure test-receipt exclusive-status named-mutations tcp-exchange tcp-frame iteration-steps literal-range terminal windows-file-sync stream-observation ordered-libraries generic-span prefix-view wasm-digest process-digest jit-digest object-digest thread-arenas artifact-hex parallel-admission session-fingerprint surviving-divisor checked-index float-vectors lane-ranges lane-flow lane-reuse binary64-math binary64-power module-constants finite-default intrinsic-success checked-offsets ordered-differences selected-suffix interactive-input expr-elaboration-stack structured-grant-root fast-native-cache; do
             git apply --cached "../compiler/bootstrap/gen10/$patch.patch"
           done
           git checkout-index -f -a
@@ -132,7 +132,7 @@ jobs:
             echo "${cmd[1]}"
             "${runner[@]}" "${cmd[@]}" </dev/null > "target/receipts/${cmd[1]}.json"
           done < <(jq -r '.contracts.tests[].command.argv|@tsv' .mncs/project.json | tr -d '\r')
-          jq -se 'length==7 and ([.[].summary.passed]|add)==34 and all(.[]; .verdict=="PASS" and .execution.fallback==false and .execution.host_subprocesses==0 and .summary.passed==.selection.available_test_count)' target/receipts/*-tests.json
+          jq -se 'length==7 and ([.[].summary.passed]|add)==36 and all(.[]; .verdict=="PASS" and .execution.fallback==false and .execution.host_subprocesses==0 and .summary.passed==.selection.available_test_count)' target/receipts/*-tests.json
           jq -e --slurpfile catalog registry/project-catalog.json '.status=="returned" and (.call.effects|length)==2 and .call.returned[0].integer.value==($catalog[0].projects|length)' target/receipts/registry.json
       - uses: actions/upload-artifact@v7.0.2
         if: always()

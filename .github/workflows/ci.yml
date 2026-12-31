@@ -76,10 +76,17 @@ jobs:
           ref: ${{ steps.lock.outputs.revision }}
           path: mncs-language
           persist-credentials: false
+      - name: Check out the canonical library for the pinned executor
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: epi13/mncs-stdlib
+          ref: 4f138275e4b5bb9d813d8b3dcf6758eea7b55988
+          path: mncs-stdlib
+          persist-credentials: false
       - run: cargo build -q --manifest-path mncs-language/Cargo.toml -p mncs-cli
       - name: Run native corpora and reproduce all four WASM binaries
         env:
-          MNCS_LIBRARY_PATH: ${{ github.workspace }}/mncs-language/library
+          MNCS_LIBRARY_PATH: ${{ github.workspace }}/mncs-stdlib/library
         run: |
           set -euo pipefail
           cli=mncs-language/target/debug/mncs
@@ -94,7 +101,7 @@ jobs:
           }
           for name in atlas-json-scan atlas-json-projection atlas-model projection-policy; do
             src=mncs/$name.mncs
-            corpus=mncs-language/examples/execution/$name-corpus.json
+            corpus=mncs-stdlib/examples/execution/$name-corpus.json
             minimum=1
             if [[ $name == atlas-model ]]; then corpus=tests/fixtures/atlas-model-corpus.json; fi
             if [[ $name == projection-policy ]]; then
@@ -108,7 +115,7 @@ jobs:
             if [[ $name == atlas-model ]]; then jq -e '(.stateful_cases|length)>0' "$RUNNER_TEMP/report"; fi
             jq -er '.artifact.bytes_hex' "$RUNNER_TEMP/report" | xxd -r -p | cmp - "site/assets/$name.wasm"
           done
-          run_corpus mncs-language/examples/source/json-cursor-probe.mncs mncs-language/examples/execution/json-cursor-corpus.json 11
+          run_corpus mncs-stdlib/examples/source/json-cursor-probe.mncs mncs-stdlib/examples/execution/json-cursor-corpus.json 11
           run_corpus mncs/admission.mncs mncs/admission-corpus.json 44
           run_corpus mncs/scene_graph.mncs mncs/scene-corpus.json 20
           "$cli" call mncs/atlas_projection_plan.mncs --library mncs --module mncs_atlas.projection_plan --function projection_plan --args-json '[]' --no-cache > "$RUNNER_TEMP/plan"
