@@ -45,7 +45,11 @@
           "relative": "../apps/orient.json"
         },
         "--grant-structured",
-        "atlas_input",
+        {
+          "prefix": "atlas_input=",
+          "relative": "..",
+          "override_env": "MNCS_ATLAS_ROOT"
+        },
         "--step-budget",
         "100000000",
         "--library",
@@ -54,7 +58,8 @@
         },
         "--library",
         {
-          "relative": "../../mncs-stdlib/library"
+          "relative": "../../mncs-stdlib/library",
+          "override_env": "MNCS_STDLIB_LIB"
         },
         "--"
       ]

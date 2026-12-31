@@ -197,12 +197,30 @@ fn ends_with_1024(hay: [byte; up_to 1024], suffix: [byte; up_to 64]) -> (result:
 }
 
 fn resolve_registry_path(current_dir: [byte; up_to 1024]) -> (result: [byte; up_to 1024]) {
-    // Ends with "mncs-atlas" -> "site/registry.json", else "mncs-atlas/site/registry.json"
-    let suffix: [byte; up_to 64] = [109,110,99,115,45,97,116,108,97,115];
-    if ends_with_1024(current_dir, suffix) {
-        return [115,105,116,101,47,114,101,103,105,115,116,114,121,46,106,115,111,110];
+    // Always resolve relative to the explicitly granted atlas_input root
+    // (CWD-independent; current_dir is kept in signature for compatibility).
+    let _unused: u64 = current_dir.len;
+    return [115,105,116,101,47,114,101,103,105,115,116,114,121,46,106,115,111,110];
+}
+
+fn eq_64(a: [byte; up_to 64], b: [byte; up_to 64]) -> (result: bool) {
+    if a.len != b.len { return false; }
+    iterate i over a carrying same: bool = true {
+        next same = same && a[i] == b[i];
     }
-    return [109,110,99,115,45,97,116,108,97,115,47,115,105,116,101,47,114,101,103,105,115,116,114,121,46,106,115,111,110];
+    return same;
+}
+
+fn count_local_projects(s: RegistrySnapshot) -> (result: u64) {
+    // authority_class contains "local-project" or role contains "non-git-local"
+    let local_cls: [byte; up_to 128] = [108,111,99,97,108,45,112,114,111,106,101,99,116];
+    let local_role: [byte; up_to 128] = [110,111,110,45,103,105,116,45,108,111,99,97,108];
+    iterate i over s.projects carrying count: u64 = 0 {
+        let p: ProjectEntry = s.projects[i];
+        let is_local: bool = contains_ci_128(p.authority_class, local_cls) || contains_ci_128(p.role, local_role);
+        next count = select(is_local, count + 1, count);
+    }
+    return count;
 }
 
 fn load_snapshot(path: [byte; up_to 1024]) -> (result: RegistrySnapshot)
@@ -278,14 +296,17 @@ fn help_text() -> (result: [byte; up_to 1024]) {
     let b8: OutBuf = buf_append_128(b7, [32,32,99,97,112,97,98,105,108,105,116,105,101,115,32,32,32,32,32,32,32,32,32,32,32,66,111,117,110,100,101,100,32,108,105,115,116,32,111,102,32,102,97,109,105,108,121,32,99,97,112,97,98,105,108,105,116,105,101,115,32,97,110,100,32,111,119,110,101,114,115,10]);
     // "  find <query>           Search projects and capabilities by substring\n"
     let b9: OutBuf = buf_append_128(b8, [32,32,102,105,110,100,32,60,113,117,101,114,121,62,32,32,32,32,32,32,32,32,32,32,32,83,101,97,114,99,104,32,112,114,111,106,101,99,116,115,32,97,110,100,32,99,97,112,97,98,105,108,105,116,105,101,115,32,98,121,32,115,117,98,115,116,114,105,110,103,10]);
-    // "  registry | archive | orientation-tests | journal-dashboard-tests\n"
-    let b10: OutBuf = buf_append_128(b9, [32,32,114,101,103,105,115,116,114,121,32,124,32,97,114,99,104,105,118,101,32,124,32,111,114,105,101,110,116,97,116,105,111,110,45,116,101,115,116,115,32,124,32,106,111,117,114,110,97,108,45,100,97,115,104,98,111,97,114,100,45,116,101,115,116,115,10]);
-    // "Run orient/context/owner/related/decisions/find from Projects or mncs-atlas.\n"
-    let b11: OutBuf = buf_append_128(b10, [82,117,110,32,111,114,105,101,110,116,47,99,111,110,116,101,120,116,47,111,119,110,101,114,47,114,101,108,97,116,101,100,47,100,101,99,105,115,105,111,110,115,47,102,105,110,100,32,102,114,111,109,32,80,114,111,106,101,99,116,115,32,111,114,32,109,110,99,115,45,97,116,108,97,115,46,10]);
-    return buf_finish(b11);
+    // "  scopes                 Semantic inventory scopes & live registry counts\n"
+    let b10: OutBuf = buf_append_128(b9, [32,32,115,99,111,112,101,115,32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,32,83,101,109,97,110,116,105,99,32,105,110,118,101,110,116,111,114,121,32,115,99,111,112,101,115,32,38,32,108,105,118,101,32,114,101,103,105,115,116,114,121,32,99,111,117,110,116,115,10]);
+    // "  orient --since <rev>   Minimal incremental check against prior rev\n"
+    let b11: OutBuf = buf_append_128(b10, [32,32,111,114,105,101,110,116,32,45,45,115,105,110,99,101,32,60,114,101,118,62,32,32,32,77,105,110,105,109,97,108,32,105,110,99,114,101,109,101,110,116,97,108,32,99,104,101,99,107,32,97,103,97,105,110,115,116,32,112,114,105,111,114,32,114,101,118,10]);
+    // "Works from any working directory via explicit atlas_input grant.\n"
+    let b12: OutBuf = buf_append_128(b11, [87,111,114,107,115,32,102,114,111,109,32,97,110,121,32,119,111,114,107,105,110,103,32,100,105,114,101,99,116,111,114,121,32,118,105,97,32,101,120,112,108,105,99,105,116,32,97,116,108,97,115,95,105,110,112,117,116,32,103,114,97,110,116,46,10]);
+    return buf_finish(b12);
 }
 
 fn orient_summary(s: RegistrySnapshot) -> (result: [byte; up_to 1024]) {
+    let local_n: u64 = count_local_projects(s);
     let b0: OutBuf = buf_new();
     // "MNCS Ecosystem Orientation (Atlas; non-normative)\n"
     let b1: OutBuf = buf_append_128(b0, [77,78,67,83,32,69,99,111,115,121,115,116,101,109,32,79,114,105,101,110,116,97,116,105,111,110,32,40,65,116,108,97,115,59,32,110,111,110,45,110,111,114,109,97,116,105,118,101,41,10]);
@@ -300,18 +321,78 @@ fn orient_summary(s: RegistrySnapshot) -> (result: [byte; up_to 1024]) {
     let b6: OutBuf = buf_append_64(b5, s.registry_revision);
     // " projects="
     let b7: OutBuf = buf_append_u64(buf_append_128(b6, [32,112,114,111,106,101,99,116,115,61]), s.projects.len);
+    // " local="
+    let b7b: OutBuf = buf_append_u64(buf_append_128(b7, [32,108,111,99,97,108,61]), local_n);
     // " caps="
-    let b8: OutBuf = buf_append_u64(buf_append_128(b7, [32,99,97,112,115,61]), s.capabilities.len);
+    let b8: OutBuf = buf_append_u64(buf_append_128(b7b, [32,99,97,112,115,61]), s.capabilities.len);
     // " decisions="
     let b9: OutBuf = buf_append_u64(buf_append_128(b8, [32,100,101,99,105,115,105,111,110,115,61]), s.decisions.len);
-    // " (source: site/registry.json)\n"
-    let b10: OutBuf = buf_append_128(b9, [32,40,115,111,117,114,99,101,58,32,115,105,116,101,47,114,101,103,105,115,116,114,121,46,106,115,111,110,41,10]);
+    let b10: OutBuf = buf_append_128(b9, [10]);
     // "Core entry: mncs-atlas context <project> | owner <cap> | related <project> | decisions <project>\n"
     let b11: OutBuf = buf_append_128(b10, [67,111,114,101,32,101,110,116,114,121,58,32,109,110,99,115,45,97,116,108,97,115,32,99,111,110,116,101,120,116,32,60,112,114,111,106,101,99,116,62,32,124,32,111,119,110,101,114,32,60,99,97,112,62,32,124,32,114,101,108,97,116,101,100,32,60,112,114,111,106,101,99,116,62,32,124,32,100,101,99,105,115,105,111,110,115,32,60,112,114,111,106,101,99,116,62,10]);
-    // "Discover: mncs-atlas capabilities | find <query> (includes non-Git local mncs-alpine)\n"
-    let b12: OutBuf = buf_append_128(b11, [68,105,115,99,111,118,101,114,58,32,109,110,99,115,45,97,116,108,97,115,32,99,97,112,97,98,105,108,105,116,105,101,115,32,124,32,102,105,110,100,32,60,113,117,101,114,121,62,32,40,105,110,99,108,117,100,101,115,32,110,111,110,45,71,105,116,32,108,111,99,97,108,32,109,110,99,115,45,97,108,112,105,110,101,41,10]);
+    // "Discover: mncs-atlas capabilities | find <query> | scopes | orient --since <rev>\n"
+    let b12: OutBuf = buf_append_128(b11, [68,105,115,99,111,118,101,114,58,32,109,110,99,115,45,97,116,108,97,115,32,99,97,112,97,98,105,108,105,116,105,101,115,32,124,32,102,105,110,100,32,60,113,117,101,114,121,62,32,124,32,115,99,111,112,101,115,32,124,32,111,114,105,101,110,116,32,45,45,115,105,110,99,101,32,60,114,101,118,62,10]);
     // "Work safely: check mncs-environment/README.md, .mncs/project.json, active claims, linked worktrees.\n"
     let b13: OutBuf = buf_append_128(b12, [87,111,114,107,32,115,97,102,101,108,121,58,32,99,104,101,99,107,32,109,110,99,115,45,101,110,118,105,114,111,110,109,101,110,116,47,82,69,65,68,77,69,46,109,100,44,32,46,109,110,99,115,47,112,114,111,106,101,99,116,46,106,115,111,110,44,32,97,99,116,105,118,101,32,99,108,97,105,109,115,44,32,108,105,110,107,101,100,32,119,111,114,107,116,114,101,101,115,46,10]);
+    return buf_finish(b13);
+}
+
+fn orient_incremental(s: RegistrySnapshot, since_rev: [byte; up_to 64]) -> (result: [byte; up_to 1024]) {
+    let local_n: u64 = count_local_projects(s);
+    let b0: OutBuf = buf_new();
+    if eq_64(s.registry_revision, since_rev) {
+        // "Atlas unchanged: rev="
+        let b1: OutBuf = buf_append_64(buf_append_128(b0, [65,116,108,97,115,32,117,110,99,104,97,110,103,101,100,58,32,114,101,118,61]), s.registry_revision);
+        let b2: OutBuf = buf_append_u64(buf_append_128(b1, [32,112,114,111,106,101,99,116,115,61]), s.projects.len);
+        let b3: OutBuf = buf_append_u64(buf_append_128(b2, [32,108,111,99,97,108,61]), local_n);
+        let b4: OutBuf = buf_append_u64(buf_append_128(b3, [32,99,97,112,115,61]), s.capabilities.len);
+        let b5: OutBuf = buf_append_u64(buf_append_128(b4, [32,100,101,99,105,115,105,111,110,115,61]), s.decisions.len);
+        return buf_finish(buf_append_128(b5, [10]));
+    }
+    // "Atlas updated: prev="
+    let u1: OutBuf = buf_append_64(buf_append_128(b0, [65,116,108,97,115,32,117,112,100,97,116,101,100,58,32,112,114,101,118,61]), since_rev);
+    // " -> rev="
+    let u2: OutBuf = buf_append_64(buf_append_128(u1, [32,45,62,32,114,101,118,61]), s.registry_revision);
+    let u3: OutBuf = buf_append_u64(buf_append_128(u2, [32,112,114,111,106,101,99,116,115,61]), s.projects.len);
+    let u4: OutBuf = buf_append_u64(buf_append_128(u3, [32,108,111,99,97,108,61]), local_n);
+    let u5: OutBuf = buf_append_u64(buf_append_128(u4, [32,99,97,112,115,61]), s.capabilities.len);
+    let u6: OutBuf = buf_append_u64(buf_append_128(u5, [32,100,101,99,105,115,105,111,110,115,61]), s.decisions.len);
+    // "\nRefresh: run 'mncs-atlas context <project>' or 'mncs-atlas orient'.\n"
+    let u7: OutBuf = buf_append_128(u6, [10,82,101,102,114,101,115,104,58,32,114,117,110,32,39,109,110,99,115,45,97,116,108,97,115,32,99,111,110,116,101,120,116,32,60,112,114,111,106,101,99,116,62,39,32,111,114,32,39,109,110,99,115,45,97,116,108,97,115,32,111,114,105,101,110,116,39,46,10]);
+    return buf_finish(u7);
+}
+
+fn scopes_summary(s: RegistrySnapshot) -> (result: [byte; up_to 1024]) {
+    let local_n: u64 = count_local_projects(s);
+    let git_n: u64 = match s.projects.len >= local_n {
+        true => s.projects.len - local_n,
+        false => 0,
+    };
+    let b0: OutBuf = buf_new();
+    // "MNCS Inventory Scopes (Atlas rev="
+    let b1: OutBuf = buf_append_64(buf_append_128(b0, [77,78,67,83,32,73,110,118,101,110,116,111,114,121,32,83,99,111,112,101,115,32,40,65,116,108,97,115,32,114,101,118,61]), s.registry_revision);
+    let b2: OutBuf = buf_append_128(b1, [41,10]);
+    // "- registered_projects: "
+    let b3: OutBuf = buf_append_u64(buf_append_128(b2, [45,32,114,101,103,105,115,116,101,114,101,100,95,112,114,111,106,101,99,116,115,58,32]), s.projects.len);
+    // " (git="
+    let b4: OutBuf = buf_append_u64(buf_append_128(b3, [32,40,103,105,116,61]), git_n);
+    // ", local_non_git="
+    let b5: OutBuf = buf_append_u64(buf_append_128(b4, [44,32,108,111,99,97,108,95,110,111,110,95,103,105,116,61]), local_n);
+    // ") [Atlas catalog]\n"
+    let b6: OutBuf = buf_append_128(b5, [41,32,91,65,116,108,97,115,32,99,97,116,97,108,111,103,93,10]);
+    // "- capabilities: "
+    let b7: OutBuf = buf_append_u64(buf_append_128(b6, [45,32,99,97,112,97,98,105,108,105,116,105,101,115,58,32]), s.capabilities.len);
+    // " | decisions: "
+    let b8: OutBuf = buf_append_u64(buf_append_128(b7, [32,124,32,100,101,99,105,115,105,111,110,115,58,32]), s.decisions.len);
+    let b9: OutBuf = buf_append_128(b8, [10]);
+    // "- repo_manifests: per-repo .mncs/project.json (authoritative repo contracts)\n"
+    let b10: OutBuf = buf_append_128(b9, [45,32,114,101,112,111,95,109,97,110,105,102,101,115,116,115,58,32,112,101,114,45,114,101,112,111,32,46,109,110,99,115,47,112,114,111,106,101,99,116,46,106,115,111,110,32,40,97,117,116,104,111,114,105,116,97,116,105,118,101,32,114,101,112,111,32,99,111,110,116,114,97,99,116,115,41,10]);
+    // "- physical_checkouts: workspace scan (includes worktrees & unregistered dirs)\n"
+    let b11: OutBuf = buf_append_128(b10, [45,32,112,104,121,115,105,99,97,108,95,99,104,101,99,107,111,117,116,115,58,32,119,111,114,107,115,112,97,99,101,32,115,99,97,110,32,40,105,110,99,108,117,100,101,115,32,119,111,114,107,116,114,101,101,115,32,38,32,117,110,114,101,103,105,115,116,101,114,101,100,32,100,105,114,115,41,10]);
+    // "- session_scope: Environment resolve (selected project + declared providers)\n"
+    let b12: OutBuf = buf_append_128(b11, [45,32,115,101,115,115,105,111,110,95,115,99,111,112,101,58,32,69,110,118,105,114,111,110,109,101,110,116,32,114,101,115,111,108,118,101,32,40,115,101,108,101,99,116,101,100,32,112,114,111,106,101,99,116,32,43,32,100,101,99,108,97,114,101,100,32,112,114,111,118,105,100,101,114,115,41,10]);
+    // "- central_manifests: MNCS family/manifests (normative standard subset)\n"
+    let b13: OutBuf = buf_append_128(b12, [45,32,99,101,110,116,114,97,108,95,109,97,110,105,102,101,115,116,115,58,32,77,78,67,83,32,102,97,109,105,108,121,47,109,97,110,105,102,101,115,116,115,32,40,110,111,114,109,97,116,105,118,101,32,115,116,97,110,100,97,114,100,32,115,117,98,115,101,116,41,10]);
     return buf_finish(b13);
 }
 
