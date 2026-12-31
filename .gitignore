@@ -11,6 +11,7 @@ venv/
 .dry-run/
 
 .mncs/cache/
-apps/.mncs/cache/
+apps/.mncs/
+applications/.mncs/cache/
 /.worktrees/
 /target/

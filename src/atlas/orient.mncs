@@ -475,7 +475,9 @@ fn project_decisions(s: RegistrySnapshot, query: [byte; up_to 128]) -> (result: 
         let d3: OutBuf = buf_append_128(d2, [32,91]);
         let d4: OutBuf = buf_append_64(d3, d.status);
         let d5: OutBuf = buf_append_128(d4, [93,32]);
-        let d6: OutBuf = buf_push_byte(buf_append_128(d5, d.source.path), 10);
+        let d5b: OutBuf = buf_append_128(d5, d.owner);
+        let d5c: OutBuf = buf_push_byte(d5b, 58);
+        let d6: OutBuf = buf_push_byte(buf_append_128(d5c, d.source.path), 10);
         next bd = BufCount {
             buf: select(keep, d6, bd.buf),
             count: bd.count + select(keep, 1, 0)
@@ -508,15 +510,31 @@ fn list_capabilities(s: RegistrySnapshot) -> (result: [byte; up_to 1024]) {
     let b2: OutBuf = buf_append_u64(b1, s.capabilities.len);
     let b3: OutBuf = buf_append_128(b2, [44,32,114,101,118,61]);
     let b4: OutBuf = buf_append_128(buf_append_64(b3, s.registry_revision), [41,58,10]);
-    iterate i over s.capabilities carrying bc: OutBuf = b4 {
+    iterate i over s.capabilities carrying bc: BufCount = BufCount { buf: b4, count: 0 } {
         let cap: CapEntry = s.capabilities[i];
         let oidx: u64 = primary_owner_idx(cap);
-        let c1: OutBuf = buf_append_128(bc, [32,32]);
+        let owner_len: u64 = select(cap.claims.len > 0, cap.claims[oidx].project.len + 4, 0);
+        let line_len: u64 = 2 + cap.id.len + owner_len + 1;
+        let fits: bool = bc.buf.len + line_len <= 955;
+        let c1: OutBuf = buf_append_128(bc.buf, [32,32]);
         let c2: OutBuf = buf_append_128(c1, cap.id);
         let c3: OutBuf = select(cap.claims.len > 0, buf_append_128(buf_append_128(c2, [32,45,62,32]), cap.claims[oidx].project), c2);
-        next bc = buf_push_byte(c3, 10);
+        let c4: OutBuf = buf_push_byte(c3, 10);
+        next bc = BufCount {
+            buf: select(fits, c4, bc.buf),
+            count: bc.count + select(fits, 1, 0)
+        };
     }
-    return buf_finish(bc);
+    if bc.count < s.capabilities.len {
+        let rem: u64 = s.capabilities.len - bc.count;
+        // "... (+"
+        let f1: OutBuf = buf_append_128(bc.buf, [46,46,46,32,40,43]);
+        let f2: OutBuf = buf_append_u64(f1, rem);
+        // " more; use 'mncs-atlas find <query>' or 'owner <cap>')\n"
+        let f3: OutBuf = buf_append_128(f2, [32,109,111,114,101,59,32,117,115,101,32,39,109,110,99,115,45,97,116,108,97,115,32,102,105,110,100,32,60,113,117,101,114,121,62,39,32,111,114,32,39,111,119,110,101,114,32,60,99,97,112,62,39,41,10]);
+        return buf_finish(f3);
+    }
+    return buf_finish(bc.buf);
 }
 
 fn find_entries(s: RegistrySnapshot, needle: [byte; up_to 128]) -> (result: OrientReply) {
